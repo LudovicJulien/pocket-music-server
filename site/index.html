@@ -257,7 +257,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{width:10px;height:10px;bor
  .row{grid-template-columns:42px minmax(0,1fr) 30px 40px 26px}.row .rn,.row .ra{display:none}
  .fav,.more{opacity:1}
  .hero-in,.dh{flex-direction:column;align-items:flex-start}.cv.xl,.dh .cv{width:160px}
- .np{padding:calc(6px + var(--sat)) 30px calc(10px + env(safe-area-inset-bottom)*.8)}#toast{bottom:calc(var(--bar) + var(--tabs) + 14px - var(--gap))}
+ .np{padding:max(6px,calc(var(--sat) - 12px)) 30px calc(10px + env(safe-area-inset-bottom)*.8)}#toast{bottom:calc(var(--bar) + var(--tabs) + 14px - var(--gap))}
 }
 
 .menuw{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:70}
@@ -493,7 +493,7 @@ main{overscroll-behavior:contain;overflow-x:hidden}
  .grid .card .n{font-size:13.5px;margin-top:7px}.grid .card .s{font-size:12.5px}
  .mback{display:inline-flex;align-items:center;gap:2px;margin:0 0 10px -6px;padding:4px 6px;color:var(--accent);font-size:16px;background:none;border:0}
  .mback svg{font-size:22px}
- .menu{left:0!important;right:0!important;top:auto!important;bottom:calc(0px - var(--gap));width:auto;border-radius:18px 18px 0 0;padding:10px 10px calc(16px + env(safe-area-inset-bottom));animation:sheet .36s cubic-bezier(.32,.72,0,1)}
+ .menuw:not(.ctx) .menu{left:0!important;right:0!important;top:auto!important;bottom:calc(0px - var(--gap));width:auto;border-radius:18px 18px 0 0;padding:10px 10px calc(16px + env(safe-area-inset-bottom));animation:sheet .36s cubic-bezier(.32,.72,0,1)}
  .menu .mh{display:flex}.menu button{padding:13px 10px;font-size:16px}
  .menu-bg{background:rgba(0,0,0,.5)}
  .mdl{place-items:end center;padding:0}
@@ -560,7 +560,9 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
 @media (hover:hover){.btns.duo .btn:hover{background:#2c2c2e}}
 @media (max-width:760px){
  :root{--dk:.44s cubic-bezier(.3,1.12,.4,1);--bar:50px;--dock:62px;--edge:max(12px,calc(env(safe-area-inset-bottom,0px) - 13px));--tabs:calc(var(--dock) + var(--edge) + 8px)}
- .glass,.player,.mback{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03) 45%,rgba(255,255,255,.05)),rgba(16,16,18,.62);-webkit-backdrop-filter:blur(24px) saturate(1.9);backdrop-filter:blur(24px) saturate(1.9);border:0;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.2),inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.05),0 10px 34px rgba(0,0,0,.5)}
+ /* glass: little tint, a light blur and bright edges. The filter dims what is behind rather than covering it, so white text
+    stays readable over a light cover */
+ .glass,.player,.mback{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 42%,rgba(255,255,255,.07)),rgba(22,22,24,.2);-webkit-backdrop-filter:blur(11px) saturate(2) brightness(.5);backdrop-filter:blur(11px) saturate(2) brightness(.5);border:0;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.24),inset 1px 1.5px 1px -.5px rgba(255,255,255,.5),inset -1px -1.5px 1px -.5px rgba(255,255,255,.28),0 8px 26px rgba(0,0,0,.28)}
  /* a spacer rather than top padding: browsers disagree on whether sticky offsets start after the padding */
  main{padding:0 20px calc(var(--bar) + var(--tabs) + 28px)}
  main::before{content:'';display:block;height:calc(14px + var(--sat))}
@@ -626,12 +628,29 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
  .pl-info .cv{width:32px!important;border-radius:7px}
  .pl-info .t{font-size:15px;line-height:1.25}.pl-info .a{font-size:12px;line-height:1.25}
  .player #prev{display:none}
+ .player #pa{color:rgba(255,255,255,.78)}
  .player .ib{width:42px;height:42px;padding:0;color:#fff}.player .ctl .b{gap:0}
  .player .ib.big{font-size:25px}.player #next{font-size:27px}
  #toast{border-radius:22px;background:rgba(58,58,60,.82);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
  .menu,.mdl-box{background:#1c1c1e}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}main{scroll-behavior:auto}}
+/* song menu: a glass card that grows out of the button, on phones too */
+.ctx .menu-bg{background:none;animation:none}
+.ctx .menu{width:min(264px,calc(100vw - 24px));max-height:calc(100dvh - var(--sat) - 28px);overflow:auto;overscroll-behavior:contain;scrollbar-width:none;padding:8px;border-radius:26px;border:0;color:#fff;background:linear-gradient(160deg,rgba(255,255,255,.15),rgba(255,255,255,.04) 42%,rgba(255,255,255,.07)),rgba(28,27,28,.26);-webkit-backdrop-filter:blur(18px) saturate(2) brightness(.44);backdrop-filter:blur(18px) saturate(2) brightness(.44);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.24),inset 1px 1.5px 1px -.5px rgba(255,255,255,.5),inset -1px -1.5px 1px -.5px rgba(255,255,255,.28),0 16px 50px rgba(0,0,0,.36);animation:ctx .34s cubic-bezier(.2,1.12,.36,1);transition:transform .17s ease-in,opacity .17s}
+@keyframes ctx{from{transform:scale(.3);opacity:0}45%{opacity:1}}
+.ctx .menu::before{content:none}
+.ctx.out .menu{transform:scale(.5)!important;opacity:0}
+.ctx .menu button{gap:14px;padding:11px 12px;border-radius:16px;font-size:16px;line-height:1.25;font-weight:500}
+.ctx .menu button svg{font-size:21px;color:#fff}.ctx .menu button small{display:block;font-size:13px;font-weight:400;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ctx .menu button span{min-width:0}
+.ctx .menu .mtop{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding-bottom:6px;margin-bottom:6px;border-bottom:.5px solid rgba(255,255,255,.18)}
+.ctx .menu .mtop button{flex-direction:column;gap:6px;padding:10px 2px 8px;font-size:12.5px;text-align:center}.ctx .menu .mtop svg{font-size:23px}
+.ctx .menu .on svg{color:var(--accent-hi,#ff375f)}.ctx .menu .on svg path{fill:currentColor}
+.ctx .menu .sep{height:.5px;background:rgba(255,255,255,.18);margin:6px 12px}
+.ctx .menu .danger,.ctx .menu .danger svg{color:#ff5a52}
+.ctx .menu button:focus-visible,.ctx .menu button:active{background:rgba(255,255,255,.14);color:#fff}.ctx .menu .danger:focus-visible,.ctx .menu .danger:active{color:#ff5a52}
+@media (hover:hover){.ctx .menu button:hover{background:rgba(255,255,255,.14);color:#fff}.ctx .menu .danger:hover,.ctx .menu .danger:hover svg{color:#ff5a52}}
+@media (prefers-reduced-motion:reduce){.ctx .menu{animation:none;transition:none}}
 </style>
 </head>
 <body>
@@ -735,6 +754,9 @@ const ic={
  minus:S('<path d="M5 12h14"/>'),
  grip:S('<path d="M5 8h14M5 12h14M5 16h14"/>'),
  x:S('<path d="M6 6l12 12M18 6L6 18"/>'),
+ pnext:S('<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 3.6v4.8L7.4 6z" fill="currentColor"/>'),
+ plast:S('<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 15.6v4.8L7.4 18z" fill="currentColor"/>'),
+ ext:S('<path d="M13.5 4.5H19.5V10.5M19 5l-8 8M17.5 14v3.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2H10"/>'),
  inf:S('<path d="M6.5 8.5a3.5 3.5 0 1 0 0 7c4.5 0 6.5-7 11-7a3.5 3.5 0 1 1 0 7c-4.5 0-6.5-7-11-7z"/>'),
  xf:S('<path d="M3 15c3-8 6-8 9 0s6 8 9 0"/><path d="M3 9c3 8 6 8 9 0s6-8 9 0" opacity=".5"/>'),
  check:S('<path d="M5 12.5l4.5 4.5L19 7"/>'),
@@ -754,7 +776,9 @@ let lib=[],artistImg={},playlists=[],byId=new Map(),favs=new Set();
 let base=[],queue=[],qi=-1,shuffle=false,repeat=0,shown=[];
 let audio=$('#audio'),spare=null,vol=store.get('vol',.8),xf=null;
 /* iPhone ignores volume set from script: no crossfade there */
-const VOLOK=(()=>{try{const a=new Audio();a.volume=.5;return a.volume===.5}catch(e){return false}})();
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
+/* iOS ignores the volume set by a page, yet reads it back as if it had worked: testing is not enough there */
+const VOLOK=!IOS&&(()=>{try{const a=new Audio();a.volume=.5;return a.volume===.5}catch(e){return false}})();
 let xfade=VOLOK?(+store.get('xf',4)||0):0;
 const cur=()=>queue[qi]||null;
 /* latest file of a track: the board renames it when it normalises the volume */
@@ -1046,7 +1070,6 @@ document.addEventListener('click',e=>{lastTap=performance.now();const c=e.target
 const inView=e=>{const b=e.getBoundingClientRect();return b.width>0&&b.bottom>0&&b.top<innerHeight&&b.right>0&&b.left<innerWidth};
 /* The back swipe of iOS slides the previous page in by itself: animating again would play the return twice.
    Elsewhere (Android, desktop) the browser says so with hasUAVisualTransition. */
-const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
 let uaSlid=false,swiped=false;
 /* One cover at a time flies between a card and its page. Naming another one releases the previous,
    and the end of an interrupted flight must not touch the one that replaced it. */
@@ -1229,11 +1252,11 @@ function restore(force){const r=PD.resume;if(!r||!Array.isArray(r.q))return;if(!
  const d=t.duration||0,pp=d?Math.min(1000,(r.t||0)/d*1000):0;
  [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([a,b,c])=>{const e=$(a);e.value=pp;e.style.setProperty('--p',(pp/10)+'%');$(b).textContent=fmt(r.t||0);$(c).textContent=endT(c,d,r.t||0)});
  ui()}
-function playTrack(t){lastCT=null;xfCancel();if(restoring){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}counted=false;errRetry='';audio.src=srcOf(t);audio.play().catch(()=>{});ui();saveResume(true)}
+function playTrack(t){awake();lastCT=null;xfCancel();if(restoring){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}counted=false;errRetry='';audio.src=srcOf(t);audio.play().catch(()=>{});ui();saveResume(true)}
 function playList(tr,id){if(!tr.length)return;setQueue(tr,id||tr[0].id);playTrack(cur())}
 function next(auto){if(!queue.length)return;if(qi+1<queue.length){qi++;playTrack(cur())}else if(repeat===1){qi=0;playTrack(cur())}else if(auto){audio.pause();audio.currentTime=0;ui()}}
 function prev(){if(!queue.length)return;if(audio.currentTime>3||qi===0){audio.currentTime=0;return}qi--;playTrack(cur())}
-function toggle(){hap('soft');if(!cur()){if(lib.length)playList(lib);return}audio.paused?audio.play().catch(()=>{}):audio.pause()}
+function toggle(){hap('soft');if(!cur()){if(lib.length)playList(lib);return}audio.paused?resume():audio.pause()}
 function setShuffle(v){dropAuto();shuffle=v;const c=cur();if(c&&autoIds.delete(c.id))base.push(c);if(queue.length){if(shuffle){queue=shuf(base,c&&c.id);qi=0}else{queue=base.slice();qi=Math.max(0,queue.findIndex(t=>c&&t.id===c.id))}}ui()}
 /* haptics: vibration on Android, the switch control's tick on iPhone */
 let hapOn=store.get('hap',true);
@@ -1266,8 +1289,8 @@ async function checkUpdate(){let lm;
 let errRun=0;
 function wire(a){
  a.addEventListener('ended',()=>{if(a!==audio)return;if(xf){xfDone();return}repeat===2?(counted=false,audio.currentTime=0,audio.play()):next(true)});
- a.addEventListener('pause',()=>{if(a!==audio)return;if(xf&&!audio.ended)xfCancel();saveResume(true);ui()});
- a.addEventListener('play',()=>{if(a===audio)ui()});
+ a.addEventListener('pause',()=>{if(a!==audio)return;doze();if(xf&&!audio.ended)xfCancel();saveResume(true);ui()});
+ a.addEventListener('play',()=>{if(a===audio){if(tone)awake();ui()}});
  a.addEventListener('seeking',()=>{lastCT=null;if(a===audio&&xf)xfCancel()});
  a.addEventListener('error',async()=>{if(a!==audio){if(xf&&a===xf.b)xfCancel();return}const c=cur();if(!c)return;
   /* the board may have replaced the file (volume normalised): reload the library and resume at the same position */
@@ -1398,9 +1421,24 @@ function dropQueue(from,to){const c=cur(),[m]=queue.splice(from,1);queue.splice(
  /* an added song moved among the chosen ones becomes one of them */
  let own=queue.length-1;while(own>qi&&autoIds.has(queue[own].id))own--;
  queue.slice(qi+1,own+1).forEach(t=>{if(autoIds.delete(t.id))base.push(t)});if(!shuffle)base=queue.filter(t=>!autoIds.has(t.id));renderQueue();saveResume(true)}
+/* Lock screen on iPhone: no page handlers for play and pause, the system drives the audio element itself.
+   In a home-screen app that is not enough: once paused, the app loses the right to make sound until it is opened, and Play gives
+   a song that does not move (WebKit bug 243258). A Web Audio tone, too low and too faint to hear, keeps that right during a
+   pause, for AWAKE_MAX at most. It has to be Web Audio: the lock screen would show a second audio element as playing. */
+if(IOS)try{navigator.audioSession.type='playback'}catch(e){}
+const AWAKE_MAX=18e5,PINNED=IOS&&navigator.standalone===true;let tone=null,toneT=0;
+/* called from a tap the first time, which iOS requires */
+function awake(){if(!PINNED)return;clearTimeout(toneT);
+ try{if(!tone){tone=new AudioContext();const o=tone.createOscillator(),g=tone.createGain();o.frequency.value=30;g.gain.value=.0008;o.connect(g).connect(tone.destination);o.start()}
+  if(tone.state!=='running')tone.resume().catch(()=>{})}catch(e){}}
+function doze(){if(!tone)return;clearTimeout(toneT);toneT=setTimeout(()=>{if(audio.paused)tone.suspend().catch(()=>{})},AWAKE_MAX)}
+/* a song started without a tap, or interrupted by a call: the next tap puts it right */
+if(PINNED)document.addEventListener('click',()=>{if(!audio.paused&&(!tone||tone.state!=='running'))awake()},true);
+function resume(){if(!cur())return;awake();audio.play().catch(()=>{})}
 function mediaSession(){if(!('mediaSession'in navigator))return;const t=cur();if(!t)return;
  try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:t.album||'',artwork:t.cover?[{src:new URL(t.cover,location.href).href,sizes:'512x512'}]:[]});
- navigator.mediaSession.setActionHandler('play',toggle);navigator.mediaSession.setActionHandler('pause',toggle);navigator.mediaSession.setActionHandler('previoustrack',prev);navigator.mediaSession.setActionHandler('nexttrack',()=>next(false));
+ navigator.mediaSession.playbackState=audio.paused?'paused':'playing';
+ if(!IOS){navigator.mediaSession.setActionHandler('play',resume);navigator.mediaSession.setActionHandler('pause',()=>audio.pause())}navigator.mediaSession.setActionHandler('previoustrack',prev);navigator.mediaSession.setActionHandler('nexttrack',()=>next(false));
  navigator.mediaSession.setActionHandler('seekto',e=>{audio.currentTime=e.seekTime})}catch(e){}}
 
 
@@ -1577,7 +1615,7 @@ fitScreen();addEventListener('resize',fitScreen);addEventListener('pageshow',fit
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(fitScreen,300)});setTimeout(fitScreen,600);
 const MQ=matchMedia('(max-width:760px)');const TOUCH=matchMedia('(pointer:coarse)').matches;let menuEl=null;
 /* bottom sheets slide out, and can be pulled down to close */
-function leave(w){if(!MQ.matches){w.remove();return}w.classList.add('out');w.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));setTimeout(()=>w.remove(),240)}
+function leave(w){if(!MQ.matches&&!w.matches('.ctx')){w.remove();return}w.classList.add('out');w.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));setTimeout(()=>w.remove(),240)}
 function pullable(w){const b=$('.menu,.mdl-box',w),bg=$('.menu-bg,.mdl-bg',w);let g=null;
  b.addEventListener('touchstart',e=>{g=null;if(!MQ.matches||e.touches.length!==1||b.scrollTop>0||e.target.closest('input:not([type=radio]),textarea'))return;
   for(let n=e.target;n!==b;n=n.parentElement)if(n.scrollTop>0)return;
@@ -1589,17 +1627,22 @@ function pullable(w){const b=$('.menu,.mdl-box',w),bg=$('.menu-bg,.mdl-bg',w);le
  b.addEventListener('touchend',end);b.addEventListener('touchcancel',end)}
 function closeMenu(){if(menuEl){leave(menuEl);menuEl=null}$$('.more.open').forEach(b=>b.classList.remove('open'))}
 function openMenu(tid,rect,ctx){const t=byId.get(tid);if(!t)return;closeMenu();ctx=ctx||{};
- const it=ctx.nav?[['album','Go to album',ic.disc],['artist','Go to artist',ic.user]]:[['pl','Add to a playlist…',ic.list],['next','Play next',ic.next],['last','Play last',ic.queue],
-  ['fav',favs.has(t.id)?'Remove from favourites':'Add to favourites',ic.heart],['artist','Go to artist',ic.user],['album','Go to album',ic.disc]];
+ /* the most used actions sit in a row at the top; the menu of the playing title only has the two links */
+ const nav=[['artist','Artist',ic.user],['album','Album',ic.disc]],from=cur()?queueFrom():'';
+ const top=ctx.nav?[]:[['fav','Favourite',ic.heart,favs.has(t.id)?'on':''],...nav];
+ const it=ctx.nav?[['album','Go to album',ic.disc],['artist','Go to artist',ic.user]]:[['pl','Add to a playlist…',ic.list],['next','Play next',ic.pnext],['last','Play last',ic.plast,'',from&&'After '+from]];
  if(ctx.pl)it.push(['unpl','Remove from this playlist',ic.minus]);
- if(!ctx.nav&&t.url)it.push(['src','Open on YouTube',ic.next]);
- if(!ctx.nav)it.push(['sep'],['edit','Edit info…',ic.edit],['del','Delete from the board…',ic.trash,'danger']);
- const w=document.createElement('div');w.className='menuw';
- w.innerHTML=`<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${esc(t.title)}"><div class="mh">${cv(t,'sm')}<div><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div></div>${it.map(x=>x[0]==='sep'?'<div class="sep" role="separator"></div>':`<button type="button" role="menuitem" class="${x[3]||''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}</span></button>`).join('')}</div>`;
- document.body.appendChild(w);menuEl=w;pullable(w);const m=$('.menu',w);
- if(!MQ.matches){const vw=innerWidth,vh=innerHeight,mw=m.offsetWidth,mh=m.offsetHeight;
-  let x=ctx.nav?rect.left:rect.right-mw,y=rect.bottom+6;if(x<8)x=Math.min(rect.left,vw-mw-8);if(x+mw>vw-8)x=vw-mw-8;if(y+mh>vh-8)y=Math.max(8,rect.top-mh-6);
-  m.style.left=Math.max(8,x)+'px';m.style.top=y+'px'}
+ if(!ctx.nav&&t.url)it.push(['src','Open on YouTube',ic.ext]);
+ if(!ctx.nav)it.push(['edit','Edit info…',ic.edit],['sep'],['del','Delete song…',ic.trash,'danger']);
+ const btn=x=>x[0]==='sep'?'<div class="sep" role="separator"></div>':`<button type="button" ${x[0]==='fav'?`role="menuitemcheckbox" aria-checked="${favs.has(t.id)}"`:'role="menuitem"'} class="${x[3]||''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}${x[4]?`<small>${esc(x[4])}</small>`:''}</span></button>`;
+ const w=document.createElement('div');w.className='menuw ctx';
+ w.innerHTML=`<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${esc(t.title)}">${top.length?`<div class="mtop" role="none">${top.map(btn).join('')}</div>`:''}${it.map(btn).join('')}</div>`;
+ document.body.appendChild(w);menuEl=w;const m=$('.menu',w);
+ /* under the button when there is room, else above it, else as low as it fits; it grows from the button */
+ const vw=innerWidth,vh=innerHeight,mw=m.offsetWidth,mh=m.offsetHeight,cx=(rect.left+rect.right)/2,x=Math.max(12,Math.min(ctx.nav?rect.left:rect.right-mw,vw-mw-12));
+ let y=rect.bottom+6;if(y+mh>vh-20)y=rect.top-mh-6>=60?rect.top-mh-6:vh-mh-20;
+ m.style.left=x+'px';m.style.top=`max(calc(var(--sat) + 8px),${y}px)`;
+ m.style.transformOrigin=`${Math.max(0,Math.min(mw,cx-x))}px ${Math.max(0,Math.min(mh,(rect.top+rect.bottom)/2-m.offsetTop))}px`;
  $('.menu-bg',w).onclick=closeMenu;
  m.addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const a=b.dataset.mi;closeMenu();menuAction(a,t,ctx)});
  m.addEventListener('keydown',e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;e.preventDefault();const bs=$$('button',m),k=bs.indexOf(document.activeElement);bs[(k+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()});
