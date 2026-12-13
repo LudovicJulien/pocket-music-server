@@ -16,12 +16,9 @@ mkdir -p "$APP" "$SITE/music" "$SITE/covers" "$SITE/thumbs" "$SITE/artists" "$SI
 rm -rf "$APP/beaglemusic" "$APP/beaglemusic_api.py"
 cp -r "$HERE/server/beaglemusic" "$APP/"
 find "$APP/beaglemusic" -name __pycache__ -prune -exec rm -rf {} +
-cp "$HERE/site/index.html" "$SITE/"
 cp "$HERE/site/manifest.webmanifest" "$HERE/site/apple-touch-icon.png" "$HERE/site/icon-192.png" "$HERE/site/icon-512.png" "$SITE/"
 cp "$HERE/site/presets/"* "$SITE/presets/"
 cp "$HERE/site/splash/"* "$SITE/splash/"
-# nginx serves this file as is (gzip_static): compressing on every visit cost 63 ms of CPU on the board.
-gzip -9 -k -f "$SITE/index.html"
 
 if [ ! -f "$SITE/library.json" ]; then
   cp "$HERE/site/library.json" "$SITE/"
@@ -180,6 +177,15 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+# An nginx location with an add_header of its own drops those of the server: each one includes this file.
+# The policy only lets the page's own script run, recognised by its hash.
+mkdir -p /etc/nginx/snippets
+cat > /etc/nginx/snippets/beaglemusic-headers.conf <<EOF
+add_header Content-Security-Policy "$(python3 "$HERE/csp.py" "$HERE/site/index.html")" always;
+add_header X-Content-Type-Options nosniff always;
+add_header Referrer-Policy same-origin always;
+EOF
+
 # Port 8888, so that the board's own pages on 80 and 8080 stay untouched.
 cat > /etc/nginx/sites-available/beaglemusic <<EOF
 server {
@@ -200,6 +206,8 @@ server {
     # buffered to spare the SD card
     access_log /var/log/nginx/access.log combined buffer=32k flush=5m;
 
+    include /etc/nginx/snippets/beaglemusic-headers.conf;
+
     location ~ ^/api/(artist|playlist)-image$ {
         client_max_body_size 4m;
         proxy_pass http://127.0.0.1:8890;
@@ -217,17 +225,21 @@ server {
         default_type application/manifest+json;
     }
     location = /library.json {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "no-cache";
     }
     location ~ /\. { deny all; }
     # media files get a new name whenever they change, so phones may keep them for a year
     location ~ ^/(music|covers|thumbs|artists|playlists)/ {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
     location ^~ /presets/ {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "public, max-age=604800";
     }
     location = /index.html {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "no-cache";
     }
     location / {
@@ -240,11 +252,16 @@ rm -f /etc/nginx/sites-enabled/monsite /etc/nginx/sites-available/monsite
 ln -sf /etc/nginx/sites-available/beaglemusic /etc/nginx/sites-enabled/beaglemusic
 
 nginx -t
+# The page goes in with the policy that holds its hash: with the previous one, its script would be blocked.
+cp "$HERE/site/index.html" "$SITE/"
+# nginx serves this file as is (gzip_static): compressing on every visit cost 63 ms of CPU on the board.
+gzip -9 -k -f "$SITE/index.html"
+chown "$USER_NAME":"$USER_NAME" "$SITE/index.html" "$SITE/index.html.gz"
+systemctl reload-or-restart nginx
 systemctl daemon-reload
 systemctl enable beaglemusic >/dev/null 2>&1
 systemctl enable --now yt-dlp-update.timer >/dev/null 2>&1
 systemctl restart beaglemusic
-systemctl reload nginx
 
 # avahi announces <name>.local, which iPhone, Mac and recent Android resolve.
 if [ -n "$BOARD_NAME" ]; then

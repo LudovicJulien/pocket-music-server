@@ -22,6 +22,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import csp
+
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 DEV = ROOT / "dev"
@@ -111,7 +113,13 @@ class Front(BaseHTTPRequestHandler):
         if path.suffix in (".html", ".webmanifest", ".json"):
             content_type += "; charset=utf-8"
         modified = email.utils.formatdate(path.stat().st_mtime, usegmt=True)
-        extra = [("Accept-Ranges", "bytes"), ("Cache-Control", "no-cache"), ("Last-Modified", modified)]
+        extra = [
+            ("Content-Security-Policy", csp.policy((SITE / "index.html").read_text(encoding="utf-8"))),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Accept-Ranges", "bytes"),
+            ("Cache-Control", "no-cache"),
+            ("Last-Modified", modified),
+        ]
         code = 200
         ranges = self.headers.get("Range")
         if ranges and ranges.startswith("bytes="):

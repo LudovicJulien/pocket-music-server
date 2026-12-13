@@ -790,7 +790,9 @@ const hue=s=>{let h=0;for(const c of String(s)){h=(h*31+c.charCodeAt(0))>>>0}ret
 /* Pages are rebuilt on every visit. A cover that was already shown is kept, and put back as is: it neither loads, decodes
    nor fades in again. watchImg() fills and uses this. */
 const kept=new Map(),KEPT_MAX=80;
-const pic=src=>`<img src="${esc(src)}" alt="" ${kept.has(src)?'class="ok known" decoding="sync"':'loading="lazy" decoding="async"'} onerror="this.remove()">`;
+/* a cover that cannot load gives way to the colours behind it; the page's security policy rules out inline onerror */
+document.addEventListener('error',e=>{if(e.target.matches&&e.target.matches('img[data-opt]'))e.target.remove()},true);
+const pic=src=>`<img src="${esc(src)}" alt="" ${kept.has(src)?'class="ok known" decoding="sync"':'loading="lazy" decoding="async"'} data-opt>`;
 function cv(t,cls){const h=hue((t.title||'')+(t.artist||''));
  const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
  const src=cls==='sm'&&t.thumb?t.thumb:t.cover;
@@ -841,7 +843,7 @@ const PRESETS=['presets/p1.svg','presets/p2.svg','presets/p3.svg','presets/p4.sv
 const JH={'Content-Type':'application/json'};
 const pTracks=p=>(p.tracks||[]).map(id=>byId.get(id)).filter(Boolean);
 function plcv(p,cls){const h=hue(p.name||'?'),bg=`linear-gradient(135deg,hsl(${h} 60% 46%),hsl(${(h+50)%360} 60% 28%))`;let inner;
- if(p.image)inner=`<img src="${esc(p.image)}" alt="" loading="lazy" onerror="this.remove()">`;
+ if(p.image)inner=`<img src="${esc(p.image)}" alt="" loading="lazy" data-opt>`;
  else{const cs=[...new Set(pTracks(p).map(t=>t.cover).filter(Boolean))];
   inner=cs.length>=4?`<div class="mos">${cs.slice(0,4).map(c=>`<img src="${esc(c)}" alt="">`).join('')}</div>`:cs.length?`<img src="${esc(cs[0])}" alt="">`:`<span>${ic.list}</span>`}
  return `<div class="cv ${cls||''}" style="background:${bg}">${inner}</div>`}

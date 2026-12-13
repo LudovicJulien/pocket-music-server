@@ -10,13 +10,33 @@ import time
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "server"), ROOT]
+
+import csp  # noqa: E402
 
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
 from beaglemusic.system import media  # noqa: E402
 from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
+
+
+class PagePolicyTest(unittest.TestCase):
+    """What the Content-Security-Policy would block in index.html."""
+
+    def setUp(self):
+        with open(os.path.join(ROOT, "site", "index.html"), encoding="utf-8", newline="") as f:
+            self.html = f.read()
+
+    def test_the_only_script_is_the_one_the_policy_allows(self):
+        self.assertEqual(self.html.count("<script"), 1)
+        rules = csp.policy(self.html)
+        self.assertEqual(rules.count("'sha256-"), 1)
+        self.assertNotEqual(rules, csp.policy(self.html.replace("</script>", " </script>")))
+
+    def test_the_page_has_no_inline_handlers(self):
+        self.assertNotRegex(self.html, r"<[a-z][^>]*\son[a-z]+=[\"']")
 
 
 class MetadataTest(unittest.TestCase):

@@ -73,6 +73,7 @@ Playing, searching, adding and deleting tracks are open to every device on the n
 ## Security
 
 - The API refuses requests that a browser sends on behalf of another website, and requests for a domain name it does not know.
+- A Content-Security-Policy lets the page run its own script only, recognised by its hash, and load images only from the board, YouTube and Deezer.
 - After 10 wrong passwords, a device has to wait 5 minutes.
 - systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
 - The admin password crosses the network unencrypted (plain HTTP), so use it only on a network you trust.
