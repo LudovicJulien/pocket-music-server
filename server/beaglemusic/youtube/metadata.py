@@ -1,0 +1,121 @@
+"""Turning YouTube video metadata into clean artist / title / album fields."""
+
+import re
+import urllib.parse
+
+from ..core.net import http_json
+
+UNKNOWN_ARTIST = "Unknown artist"
+LABEL_RE = re.compile(
+    r"\b(records?|recordings|music|label|entertainment|productions?|official|vevo|network|media|tv|channel)\b", re.I
+)
+SPLIT_RE = re.compile(r"\s*(?:,|&|\bet\b|\band\b|\bx\b|\bfeat\.?|\bft\.?|\bvs\.?|\bwith\b)\s*", re.I)
+DASH_RE = re.compile(r"^\s*(.+?)\s+[-–—]\s+(.+)$")
+NOISE_RE = re.compile(
+    r"\s*[\(\[](?:[^\)\]]*\b(?:official|officiel(?:le)?|clip|video|vid[ée]o|audio|lyrics?|paroles"
+    r"|visuali[sz]er|hd|hq|4k|remastered \d{4})\b[^\)\]]*)[\)\]]",
+    re.I,
+)
+FEAT_RE = re.compile(r"\b(?:featuring|feat\.?|ft\.?)\s+", re.I)
+TOPIC_RE = re.compile(r"\s+-\s+Topic$")
+
+
+def split_dash(title):
+    """'Artist - Song' -> ('Artist', 'Song'), else None."""
+    m = DASH_RE.match(title or "")
+    return (m.group(1), m.group(2)) if m else None
+
+
+def split_artists(text, keep_labels=True):
+    """'CircoLoco Records et Prospa' -> ['Prospa']. With keep_labels=False, a text made only of labels gives []."""
+    parts = [p.strip() for p in SPLIT_RE.split(text or "") if p.strip()]
+    return [p for p in parts if not LABEL_RE.search(p)] or (parts if keep_labels else [])
+
+
+def title_artists(title):
+    dash = split_dash(title)
+    return split_artists(dash[0]) if dash else []
+
+
+def channel_name(meta):
+    return TOPIC_RE.sub("", meta.get("channel") or meta.get("uploader") or "").strip()
+
+
+def pick_artist(meta):
+    """YouTube's artist field when it names a person, then 'Artist - Song' in the title, then the channel."""
+    artists = meta.get("artists") if isinstance(meta.get("artists"), list) else None
+    named = split_artists(", ".join(artists) if artists else meta.get("artist") or "", keep_labels=False)
+    return (named or title_artists(meta.get("title")) or [channel_name(meta) or UNKNOWN_ARTIST])[0]
+
+
+def clean_title(title, artist):
+    """'Prospa - Dreams (Featuring X) [Official Video]' -> 'Dreams (feat. X)'."""
+    t = NOISE_RE.sub("", title or "").strip()
+    dash = split_dash(t)
+    if dash and artist and artist.lower() in dash[0].lower():
+        t = dash[1].strip()
+    return " ".join(FEAT_RE.sub("feat. ", t).split()) or (title or "").strip()
+
+
+def title_core(title):
+    """Lower-case title without brackets, guests or punctuation, for comparisons."""
+    t = re.sub(r"[\(\[].*?[\)\]]", "", title or "")
+    t = re.split(r"\s(?:feat\.?|ft\.?|featuring)\s", t, flags=re.I)[0]
+    return re.sub(r"[^\w]+", " ", t.lower()).strip()
+
+
+def song_core(video_title):
+    """'Prospa - Dreams (Featuring X) [Official Video]' -> 'dreams': recognises the same song uploaded twice."""
+    t = NOISE_RE.sub("", video_title or "")
+    dash = split_dash(t)
+    return title_core(dash[1] if dash else t)
+
+
+def deezer_track(artist, title, duration=0, also=()):
+    """The Deezer track whose artist and title both match, as {title, artist, artist_id, album, cover_url}, or None.
+    also: other accepted artist names (guests, artists listed in the video title)."""
+    core = title_core(title)
+    if not core or not artist:
+        return None
+    names = {n.strip().lower() for n in (artist,) + tuple(also) if n and n.strip()}
+    try:
+        d = http_json(
+            "https://api.deezer.com/search?" + urllib.parse.urlencode({"q": f"{artist} {core}", "limit": 15}),
+            timeout=10,
+        )
+    except Exception:
+        return None
+    hits = [
+        h
+        for h in d.get("data", [])
+        if (h.get("artist") or {}).get("name", "").strip().lower() in names
+        and title_core(h.get("title")) == core
+        and (h.get("album") or {}).get("title")
+    ]
+    if not hits:
+        return None
+    if duration:
+        hits.sort(key=lambda h: abs(int(h.get("duration") or 0) - duration))
+    hit = hits[0]
+    album = hit["album"]
+    cover = album.get("cover_big") or album.get("cover_xl") or ""
+    # Deezer keeps "feat." out of its titles, so the caller's title is returned.
+    return {
+        "title": title,
+        "artist": hit["artist"]["name"],
+        "artist_id": int(hit["artist"].get("id") or 0),
+        "album": album["title"],
+        "cover_url": "" if "/images/cover//" in cover else cover,
+    }
+
+
+def deezer_artist(name, artist_id=None):
+    """By id when known; otherwise the most followed exact-name match (Deezer has many homonyms)."""
+    if artist_id:
+        a = http_json(f"https://api.deezer.com/artist/{int(artist_id)}", timeout=10)
+        return a if a.get("id") else None
+    d = http_json(
+        "https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 10}), timeout=10
+    )
+    same = [a for a in d.get("data", []) if a.get("name", "").strip().lower() == name.strip().lower()]
+    return max(same, key=lambda a: int(a.get("nb_fan") or 0)) if same else None

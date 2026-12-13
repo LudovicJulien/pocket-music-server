@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Run BeagleMusic locally (Windows, macOS, Linux, WSL) with the same page and server as on the board.
+
+    python dev.py        ->  http://localhost:8888      password: dev
+
+index.html is served straight from site/, so edits show up on reload. Music, covers and profiles go to dev/.
+Searching and downloading for real need  pip install -U yt-dlp  and Node 22+.
+Optional YouTube API key:  YOUTUBE_API_KEY=... python dev.py
+"""
+
+import email.utils
+import json
+import mimetypes
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SITE = ROOT / "site"
+DEV = ROOT / "dev"
+WWW = DEV / "www"
+PORT = int(os.environ.get("PORT", "8888"))
+API_PORT = 8890
+FROM_SITE = {"index.html", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
+
+
+def prepare():
+    if not WWW.exists():
+        DEV.mkdir(exist_ok=True)
+        shutil.copytree(SITE, WWW)
+        print("Working folder created:", DEV)
+    cfg = DEV / "config.json"
+    if not cfg.exists():
+        cfg.write_text(
+            json.dumps(
+                {
+                    "password": "dev",
+                    "library_dir": str(WWW),
+                    "data_dir": str(DEV / "data"),
+                    "min_free_mb": 200,
+                    "port": API_PORT,
+                    "yt_cooldown_s": 10,
+                    "youtube_api_key": "",
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    conf = json.loads(cfg.read_text(encoding="utf-8"))
+    if os.environ.get("YOUTUBE_API_KEY"):
+        conf["youtube_api_key"] = os.environ["YOUTUBE_API_KEY"]
+    run_cfg = DEV / "config.run.json"
+    run_cfg.write_text(json.dumps(conf), encoding="utf-8")
+    return conf, run_cfg
+
+
+class Front(BaseHTTPRequestHandler):
+    """Stands in for nginx: static files with Range support, and /api/ forwarded to the Python server."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, data, content_type, extra=()):
+        self.send_response(code)
+        for name, value in (("Content-Type", content_type), *extra):
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def proxy(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(n) if n else None
+        headers = {
+            k: v for k, v in self.headers.items() if k.lower() in ("x-password", "content-type", "origin", "host")
+        }
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{API_PORT}{self.path}", data=body, method=self.command, headers=headers
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                code, data = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            code, data = e.code, e.read()
+        except OSError as e:
+            code, data = 502, json.dumps({"error": f"The Python server is not responding: {e}"}).encode()
+        self.reply(code, data, "application/json")
+
+    do_POST = do_DELETE = proxy
+
+    def do_GET(self):
+        if self.path.startswith("/api/"):
+            return self.proxy()
+        rel = urllib.parse.unquote(urllib.parse.urlparse(self.path).path).lstrip("/") or "index.html"
+        base = SITE if rel in FROM_SITE or rel.startswith("splash/") else WWW
+        path = (base / rel).resolve()
+        if base.resolve() not in path.parents or not path.is_file():
+            return self.reply(404, b"", "text/plain")
+        data = path.read_bytes()
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix in (".html", ".webmanifest", ".json"):
+            content_type += "; charset=utf-8"
+        modified = email.utils.formatdate(path.stat().st_mtime, usegmt=True)
+        extra = [("Accept-Ranges", "bytes"), ("Cache-Control", "no-cache"), ("Last-Modified", modified)]
+        code = 200
+        ranges = self.headers.get("Range")
+        if ranges and ranges.startswith("bytes="):
+            start, end = ranges[6:].split("-")
+            start, end = int(start or 0), int(end) if end else len(data) - 1
+            extra.append(("Content-Range", f"bytes {start}-{end}/{len(data)}"))
+            code, data = 206, data[start : end + 1]
+        self.reply(code, data, content_type, extra)
+
+    do_HEAD = do_GET
+
+
+def main():
+    conf, run_cfg = prepare()
+    env = {**os.environ, "BM_CONFIG": str(run_cfg), "PYTHONIOENCODING": "utf-8"}
+    api = subprocess.Popen([sys.executable, "-m", "beaglemusic"], cwd=ROOT / "server", env=env)
+    time.sleep(1.0)
+    if api.poll() is not None:
+        sys.exit(f"The Python server did not start. Port {API_PORT} may already be in use.")
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Front)
+    has_ytdlp = shutil.which(conf.get("ytdlp") or "yt-dlp") is not None
+    has_js = bool(shutil.which("node") or shutil.which("deno"))
+    search = (
+        "API key" if conf.get("youtube_api_key") else "yt-dlp" if has_ytdlp else "unavailable (pip install -U yt-dlp)"
+    )
+    download = "ready" if has_ytdlp and has_js else "unavailable (pip install -U yt-dlp, and Node 22+)"
+    print(f"\n  BeagleMusic: http://localhost:{PORT}    password: {conf['password']}")
+    print("  YouTube search:", search)
+    print("  Downloads:     ", download)
+    print("  Press Ctrl+C to stop.\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        api.terminate()
+
+
+if __name__ == "__main__":
+    main()

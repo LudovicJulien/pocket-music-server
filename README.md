@@ -1,0 +1,165 @@
+# Pocket Music Server
+
+A self-hosted music app for a home network, built for a BeagleBone Black (one ARM core, 512 MB of RAM) and used from phones. The board downloads music from YouTube, cleans up the metadata, and serves a library you browse and play like a streaming app: albums, artists, favourites, playlists, a queue, listener profiles and "For you" suggestions.
+
+The app itself is called BeagleMusic.
+
+```
+Phone ──► nginx :8888 ──► index.html, library.json, music/, covers/, thumbs/ ...
+                 └─ /api/ ──► Python service :8890 (127.0.0.1) ──► yt-dlp workers ──► YouTube
+                                                               └─► Deezer (albums, covers, artist photos)
+```
+
+The service uses only the Python standard library. yt-dlp, Node and ffmpeg are the only outside tools.
+
+## What it does
+
+- **Add music** from the Add page: search YouTube (with suggestions while you type) or paste a link. Downloads go through a queue, one at a time, with a 60-second pause between two downloads and at most 5 waiting, so YouTube does not flag the board.
+- **Clean metadata.** Artist names are taken from YouTube's artist field, then from "Artist - Title" in the video title, then from the channel, with record labels filtered out. When YouTube does not know the album, the board asks Deezer for the album and its cover.
+- **Edit a track.** Title, artist and album can be corrected from the track menu, by hand or with a Deezer lookup that also offers the cover.
+- **Artist photos** come from the artist's official YouTube channel (800 px), or from Deezer. A photo uploaded by hand is never replaced.
+- **Equal volume.** With ffmpeg installed, the board measures each track (EBU R128) and re-encodes those more than 1.5 dB away from -14 LUFS. The gain goes into the file rather than through Web Audio, because on iPhone Web Audio playback can stop when the screen locks. It takes about 2 minutes per track on the board, in the background.
+- **Playback.** A queue you can reorder by dragging, shuffle, repeat, and lock-screen controls. The next track is downloaded while the current one plays. Crossfade (2 to 12 seconds) is available except on iPhone, where iOS does not let a page set the volume.
+- **Playlists** with their own image, either a preset or a photo from the phone. Drag tracks to reorder them.
+- **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks.
+- **Profiles.** Up to 12 listeners. Each has their own favourites, play counts, resume position and yearly recap, stored on the board and synced across devices.
+- **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
+- **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
+- **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, and alerts (a missing or outdated Node, for example). A red dot on the Add tab flags a serious problem.
+
+## Install on the board
+
+You need a recent Debian image on the board (yt-dlp needs glibc 2.31 or later), Internet access, nginx, and a correct clock (HTTPS fails otherwise; the installer turns on NTP).
+
+```sh
+scp -r pocket-music-server debian@<board-ip>:~/beaglemusic-pkg
+ssh debian@<board-ip>
+cd ~/beaglemusic-pkg
+sudo sh install.sh
+```
+
+The installer prints an admin password, also stored in `~/beaglemusic/config.json`. Then open `http://beaglebone.local:8888` or `http://<board-ip>:8888`. The library starts empty.
+
+To give the board a friendlier name: `sudo BOARD_NAME=music sh install.sh`, then use `http://music.local:8888`.
+
+The installer:
+
+- copies the service to `~/beaglemusic/beaglemusic/` and the page to `~/www/`;
+- creates a Python venv in `/opt/beaglemusic/venv` with yt-dlp and yt-dlp-ejs (the scripts that solve YouTube's JavaScript challenges);
+- installs the official Node build into `/opt/beaglemusic/node` when the system Node is older than what yt-dlp requires (22 today), after checking its SHA-256;
+- sets up the `beaglemusic` systemd service, a weekly yt-dlp update (Mondays around 4 am), and nginx on port 8888. Ports 80 and 8080 are left alone.
+
+Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing `site/index.html`: nginx serves a pre-compressed copy of the page that the installer regenerates.
+
+`sudo apt install ffmpeg` adds cover thumbnails and equal volume.
+
+## Configuration
+
+`~/beaglemusic/config.json`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `password` | random | Admin password for edits (track info, playlists, photos, deleting profiles) |
+| `library_dir` | `~/www` | Where the library and media files live |
+| `min_free_mb` | 150 | Downloads are refused below this much free space |
+| `youtube_api_key` | empty | Optional YouTube Data API v3 key. Searches are faster with it; the free quota allows about 100 searches a day. Without it, yt-dlp searches |
+| `yt_cooldown_s` | 60 | Pause between two downloads |
+| `yt_max_queue` | 5 | Downloads waiting or running at most |
+| `allowed_hosts` | `[]` | Extra domain names the site may be opened under. IP addresses, plain names such as `beaglebone`, `*.local`, `*.lan`, `*.home.arpa` and `*.ts.net` (Tailscale) already work |
+
+Playing, searching, adding and deleting tracks are open to every device on the network. Profiles have no password either: anyone can pick, create or rename one, and only deleting one asks for the admin password. Keep the site on your home network and do not expose it to the Internet.
+
+## Security
+
+- The API refuses requests that a browser sends on behalf of another website, and requests for a domain name it does not know.
+- After 10 wrong passwords, a device has to wait 5 minutes.
+- systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
+- The admin password crosses the network unencrypted (plain HTTP), so use it only on a network you trust.
+
+On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80.
+
+## Performance on the board
+
+Measured on a BeagleBone Black:
+
+- yt-dlp stays loaded in two worker processes (25 to 50 MB each), one for searches and one for downloads, because starting yt-dlp costs 2.6 s. A search takes about 2 s.
+- A download takes about 20 s. The first one after YouTube changes its player takes about 50 s, because Node needs 35 s to analyse the player. The service keeps the result for the following downloads. If YouTube stays silent for 3 minutes, the worker is killed and restarted.
+- ffmpeg is suspended while a download runs. With a single core, running both doubled the download time (121 s instead of 52 s).
+- Lists load 128 px thumbnails of 2 to 7 KB instead of full covers of 20 to 70 KB.
+- Media files get a new name whenever they change, so phones cache them for a year.
+- The page downloads the next track in the queue while the current one plays, so it can start even if the Wi-Fi drops. Tracks over 15 minutes are streamed as usual to spare the phone's memory.
+- `library.json` stays in memory until the file changes. Parsing 2,000 tracks takes 140 ms on the board.
+
+## Data safety
+
+- `library.json` and the profiles are written atomically and flushed to the SD card, so a power cut leaves either the old or the new version.
+- A copy of both goes to `~/beaglemusic/backups/YYYY-MM-DD/` every day, kept 14 days.
+- If `library.json` is unreadable at start-up, the service sets it aside and restores the latest readable backup. While it is unreadable, every change is refused rather than written over it.
+
+## Run it on your computer
+
+Same page and same service, without the board. Useful to work on the page or try searching and downloading for real.
+
+1. Install Python 3, then `pip install -U yt-dlp`, and Node 22 or later.
+2. Run `python dev.py` (or double-click `dev.bat` on Windows).
+3. Open `http://localhost:8888`. The password is `dev`.
+
+`site/index.html` is read on every reload. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
+
+## Code layout
+
+```
+server/beaglemusic/
+  __main__.py     start-up: folders, recovery, background threads, HTTP server
+  api.py          routes and error-to-status mapping
+  core/           shared by everything else
+    config.py     config.json and paths
+    errors.py     exceptions that the API turns into HTTP statuses
+    storage.py    durable JSON writes, safe paths, free space
+    net.py        HTTP requests and image downloads
+  music/          the library and its listeners
+    library.py    library.json: cached reads, locked edits
+    tracks.py     add, remove and edit tracks, Deezer covers
+    playlists.py  playlist operations
+    profiles.py   profiles and their listening data
+    artists.py    artist photos
+    trash.py      deleted tracks, kept 7 days
+  youtube/        search, suggestions and downloads
+    downloads.py  the download queue and the YouTube download pipeline
+    ytdlp.py      yt-dlp worker processes and the JavaScript runtime check
+    ytworker.py   the worker process itself (imports nothing from the package)
+    search.py     YouTube search and search suggestions
+    discover.py   "For you" suggestions
+    metadata.py   artist and title cleanup, Deezer lookups
+  system/         the board and background jobs
+    media.py      thumbnails and loudness normalisation with ffmpeg
+    health.py     the board status panel
+    backups.py    daily backups and recovery
+site/index.html the whole web app (HTML, CSS and JavaScript in one file)
+install.sh      board installer
+tune-board.sh   turns off the image's unused web services
+dev.py          local development server
+```
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests
+ruff check . && ruff format --check .
+```
+
+`tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers metadata cleanup, loudness gain, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
+
+## Troubleshooting
+
+- Blank page or "service not responding": `sudo systemctl status beaglemusic`, then `journalctl -u beaglemusic -n 30`.
+- Search or downloads failing: check the board status panel first. Common causes are no Internet, a wrong clock, an exhausted API quota, or a yt-dlp that needs a newer Node. Rerunning `install.sh` fixes the last one.
+- yt-dlp updates: `systemctl list-timers yt-dlp-update` shows the next run, `sudo systemctl start yt-dlp-update` runs one now.
+
+## iPhone home screen
+
+In Safari, tap Share, then "Add to Home Screen". The app then opens full screen with its own icon and launch screen. The home page shows this tip on iPhone until you dismiss it or install the app.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

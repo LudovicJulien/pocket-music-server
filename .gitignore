@@ -1,0 +1,12 @@
+# local development data created by dev.py (password, profiles, downloaded music)
+dev/
+
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# board configuration: admin password and API key
+config.json
+
+.DS_Store
+Thumbs.db

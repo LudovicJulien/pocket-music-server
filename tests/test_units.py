@@ -1,0 +1,419 @@
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
+
+from beaglemusic import api  # noqa: E402
+from beaglemusic.core import config, storage  # noqa: E402
+from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
+from beaglemusic.system import media  # noqa: E402
+from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
+
+
+class MetadataTest(unittest.TestCase):
+    def test_labels_are_dropped_from_artist_lists(self):
+        self.assertEqual(metadata.split_artists("CircoLoco Records et Prospa"), ["Prospa"])
+        self.assertEqual(metadata.split_artists("Defected Records", keep_labels=False), [])
+        self.assertEqual(metadata.split_artists("Defected Records"), ["Defected Records"])
+
+    def test_pick_artist_prefers_people_then_title_then_channel(self):
+        self.assertEqual(metadata.pick_artist({"artist": "Prospa, Rahh"}), "Prospa")
+        self.assertEqual(
+            metadata.pick_artist({"artist": "Ministry of Sound Records", "title": "Fred again.. - Delilah"}),
+            "Fred again..",
+        )
+        self.assertEqual(metadata.pick_artist({"title": "Delilah", "channel": "Fred again.. - Topic"}), "Fred again..")
+        self.assertEqual(metadata.pick_artist({}), metadata.UNKNOWN_ARTIST)
+
+    def test_clean_title(self):
+        self.assertEqual(
+            metadata.clean_title("Prospa - Dreams (Featuring X) [Official Video]", "Prospa"), "Dreams (feat. X)"
+        )
+        self.assertEqual(metadata.clean_title("Someone Else - Dreams", "Prospa"), "Someone Else - Dreams")
+
+    def test_song_core_matches_reuploads(self):
+        self.assertEqual(metadata.song_core("Prospa - Dreams (Official Audio)"), metadata.song_core("Dreams [HD]"))
+        self.assertEqual(metadata.title_core("Dreams (Remix) feat. X!"), "dreams")
+
+
+class SearchTest(unittest.TestCase):
+    def test_iso_duration(self):
+        self.assertEqual(search.iso_duration("PT1H2M3S"), 3723)
+        self.assertEqual(search.iso_duration("PT45S"), 45)
+        self.assertEqual(search.iso_duration("garbage"), 0)
+
+    def test_result_falls_back_to_title_artist(self):
+        r = search.result("abcdefghijk", "Daft Punk - One More Time", "", 320)
+        self.assertEqual(r["artist"], "Daft Punk")
+        self.assertEqual(search.result("abcdefghijk", "x", "Daft Punk - Topic", 0)["artist"], "Daft Punk")
+
+
+class SearchPriorityTest(unittest.TestCase):
+    def test_a_listener_waits_for_at_most_one_background_search(self):
+        order, engine, first = [], threading.Lock(), threading.Event()
+
+        def slow(term, n):
+            with engine:
+                first.set()
+                time.sleep(0.2)
+                order.append(term)
+            return []
+
+        with mock.patch.object(search, "search_ytdlp", slow), mock.patch.object(search, "pace"), mock.patch.dict(
+            config.CFG, youtube_api_key=""
+        ), mock.patch.dict(search._results, clear=True):
+            background = [threading.Thread(target=search.youtube_background, args=(f"b{i}", 1)) for i in range(4)]
+            for t in background:
+                t.start()
+            first.wait(5)
+            search.youtube("listener", 1)
+            for t in background:
+                t.join(5)
+        self.assertEqual(order.index("listener"), 1)
+        self.assertEqual(len(order), 5)
+
+
+class RequestCheckTest(unittest.TestCase):
+    def test_only_names_of_a_home_network_are_accepted(self):
+        for host in (
+            "beaglebone.local:8888",
+            "BeagleBone:8888",
+            "10.0.0.159:8888",
+            "[fd7a::1]:8888",
+            "board.tail1234.ts.net",
+            "localhost:8888",
+        ):
+            self.assertTrue(api.known_host(host), host)
+        for host in ("", "evil.example", "10.0.0.159.evil.example:8888", "local.evil.example", "[bad"):
+            self.assertFalse(api.known_host(host), host)
+
+
+class ResponseTest(unittest.TestCase):
+    def test_a_phone_that_left_is_not_an_error(self):
+        for error in (BrokenPipeError, ConnectionResetError):
+            h = api.Handler.__new__(api.Handler)
+            h.request_version, h.requestline, h.close_connection = "HTTP/1.1", "GET /api/jobs HTTP/1.1", False
+            h.wfile = mock.Mock()
+            h.wfile.write.side_effect = error
+            h.send_json(200, {"ok": True})
+            self.assertTrue(h.close_connection)
+
+
+class LoudnessTest(unittest.TestCase):
+    def test_gain_goes_toward_target(self):
+        self.assertEqual(media.loudness_gain(-8.0, -3.0), -6.0)
+        self.assertEqual(media.loudness_gain(-20.0, -12.0), 6.0)
+
+    def test_gain_never_clips_or_exceeds_bounds(self):
+        self.assertEqual(media.loudness_gain(-20.0, -2.0), 1.0)
+        self.assertEqual(media.loudness_gain(-40.0, -30.0), 10.0)
+        self.assertEqual(media.loudness_gain(10.0, 0.0), -20.0)
+
+
+@unittest.skipUnless(hasattr(os, "fork"), "needs POSIX signals")
+class FfmpegPauseTest(unittest.TestCase):
+    def test_process_is_suspended_while_a_download_runs(self):
+        states = []
+        child = threading.Thread(target=media.run_ffmpeg, args=(["sleep", "7"], 60))
+        child.start()
+
+        def state():
+            out = subprocess.run(
+                ["ps", "-o", "stat=,args=", "--ppid", str(os.getpid())], capture_output=True, text=True, check=False
+            ).stdout
+            return next((line.split()[0] for line in out.splitlines() if "sleep 7" in line), "")
+
+        try:
+            time.sleep(1)
+            states.append(state())
+            media.foreground_busy.set()
+            time.sleep(2.5)
+            states.append(state())
+        finally:
+            media.foreground_busy.clear()
+        time.sleep(2)
+        states.append(state())
+        child.join(60)
+        self.assertNotIn("T", states[0])
+        self.assertIn("T", states[1])
+        self.assertNotIn("T", states[2])
+
+    def test_timeout_kills_the_process(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            media.run_ffmpeg(["sleep", "5"], 1)
+
+
+class StorageTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        config.CFG["library_dir"] = self.dir
+        os.makedirs(os.path.join(self.dir, "covers"))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def test_paths_cannot_escape_their_folder(self):
+        self.assertIsNone(storage.library_file("covers", "../library.json"))
+        self.assertIsNone(storage.library_file("covers", "music/x.m4a"))
+        self.assertIsNone(storage.library_file("covers", ""))
+        self.assertTrue(storage.library_file("covers", "covers/x.jpg").endswith("/covers/x.jpg"))
+
+    def test_library_edits_are_compact_and_cached_reads_follow_the_file(self):
+        library.save({"tracks": [{"id": "a"}]})
+        self.assertEqual(library.tracks(), [{"id": "a"}])
+        with library.editing() as d:
+            d["tracks"].append({"id": "b"})
+        with open(library.path(), encoding="utf-8") as f:
+            self.assertEqual(json.loads(f.read()), {"tracks": [{"id": "a"}, {"id": "b"}]})
+        self.assertEqual([t["id"] for t in library.tracks()], ["a", "b"])
+
+    def test_a_failed_edit_writes_nothing(self):
+        library.save({"tracks": []})
+        with self.assertRaises(ValueError), library.editing() as d:
+            d["tracks"].append({"id": "x"})
+            raise ValueError
+        self.assertEqual(library.load(), {"tracks": []})
+
+    def test_stale_thumbnails_are_dropped_on_save(self):
+        library.save({"tracks": [{"id": "a", "cover": "covers/new.jpg", "thumb": "thumbs/old.jpg"}]})
+        self.assertNotIn("thumb", library.load()["tracks"][0])
+
+    def _deleted(self):
+        os.makedirs(os.path.join(self.dir, "music"))
+        with open(os.path.join(self.dir, "music", "b.m4a"), "wb") as f:
+            f.write(b"audio")
+        library.save(
+            {
+                "tracks": [{"id": "a"}, {"id": "b", "title": "B", "file": "music/b.m4a"}, {"id": "c"}],
+                "playlists": [{"id": "p", "tracks": ["c", "b", "a"]}, {"id": "q", "tracks": ["a"]}],
+            }
+        )
+        return tracks.remove("b")
+
+    def test_a_restored_track_returns_to_its_place(self):
+        before_id = self._deleted()
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "music", "b.m4a")))
+        self.assertEqual([(e["title"], e["days_left"]) for e in trash.entries()], [("B", trash.KEEP_DAYS)])
+        trash.restore(before_id)
+        d = library.load()
+        self.assertEqual([t["id"] for t in d["tracks"]], ["a", "b", "c"])
+        self.assertEqual([p["tracks"] for p in d["playlists"]], [["c", "b", "a"], ["a"]])
+        with open(os.path.join(self.dir, "music", "b.m4a"), "rb") as f:
+            self.assertEqual(f.read(), b"audio")
+        self.assertEqual(trash.entries(), [])
+
+    def test_a_track_added_again_is_not_overwritten_by_a_restore(self):
+        entry_id = self._deleted()
+        tracks.add({"id": "b", "title": "New", "file": "music/b.m4a"})
+        with self.assertRaises(ValueError):
+            trash.restore(entry_id)
+        self.assertEqual(library.load()["tracks"][-1]["title"], "New")
+        self.assertEqual(len(trash.entries()), 1)
+
+    def test_the_trash_empties_after_a_week_or_when_space_runs_out(self):
+        self._deleted()
+        trash.purge()
+        self.assertEqual(len(trash.entries()), 1)
+        with mock.patch.object(trash.time, "time", return_value=time.time() + 8 * 86400):
+            trash.purge()
+        self.assertEqual(trash.entries(), [])
+        shutil.rmtree(os.path.join(self.dir, "music"))
+        self._deleted()
+        with mock.patch.object(storage, "has_space", side_effect=[False, True]), mock.patch.object(
+            storage, "need_space"
+        ):
+            trash.need_space()
+        self.assertEqual(trash.entries(), [])
+
+    def test_folders_of_interrupted_downloads_are_removed(self):
+        os.makedirs(os.path.join(self.dir, "bm-abc"))
+        downloads.clean_leftovers()
+        self.assertEqual(os.listdir(self.dir), ["covers"])
+
+    def test_corrupt_library_raises_instead_of_reading_empty(self):
+        with open(library.path(), "w") as f:
+            f.write("{")
+        with self.assertRaises(library.LibraryCorrupt):
+            library.load()
+
+
+class ProfileDataTest(unittest.TestCase):
+    def test_clean_data_keeps_known_fields_within_bounds(self):
+        d = profiles.clean_data(
+            {
+                "ts": "12",
+                "favs": list(range(6000)),
+                "evil": 1,
+                "plays": {"a": {"n": 10**9, "last": -5}, "b": "x"},
+                "resume": {"q": ["a"], "i": 5000, "t": 1e9, "rp": 7},
+                "yr": {"2026": {"h": [1, 2], "d": {"2026-01-01": 3, "bad": 4}}, "abcd": {}},
+            }
+        )
+        self.assertNotIn("evil", d)
+        self.assertEqual(d["ts"], 12)
+        self.assertEqual(len(d["favs"]), 5000)
+        self.assertEqual(d["plays"], {"a": {"n": 10**6, "last": 0}})
+        self.assertEqual((d["resume"]["i"], d["resume"]["t"], d["resume"]["rp"]), (1000, 1e5, 2))
+        self.assertEqual(list(d["yr"]), ["2026"])
+        self.assertEqual(d["yr"]["2026"]["h"][:3], [1, 2, 0])
+        self.assertEqual(d["yr"]["2026"]["d"], {"2026-01-01": 3})
+
+    def test_clean_data_keeps_current_timestamps(self):
+        now = 1_781_000_000_000
+        d = profiles.clean_data({"ts": now, "plays": {"a": {"n": 1, "last": now}}, "resume": {"q": ["a"], "ts": now}})
+        self.assertEqual((d["ts"], d["plays"]["a"]["last"], d["resume"]["ts"]), (now, now, now))
+
+    def test_clean_data_rejects_non_objects(self):
+        with self.assertRaises(ValueError):
+            profiles.clean_data([])
+
+
+class DiscoverTest(unittest.TestCase):
+    def video(self, vid, title, artist="Prospa", duration=200):
+        return {"id": vid, "title": title, "artist": artist, "url": "u-" + vid, "duration": duration}
+
+    def test_candidates_skip_owned_and_off_topic_videos(self):
+        owned = discover.Owned({"yt-own": {"title": "Song", "artist": "Prospa", "url": "u-own"}})
+        rows = [
+            self.video("own", "Song"),
+            self.video("re", "Prospa - Song (Official Video)"),
+            self.video("off", "Unrelated", artist="Someone"),
+            self.video("ok", "Prospa - New"),
+        ]
+        self.assertEqual(list(discover.candidates("Prospa", rows, 1.0, owned, "why")), ["ok"])
+
+    def test_added_artists_are_newest_first_without_favourites(self):
+        tracks = [{"artist": a} for a in ("Old", "Fav", "New", metadata.UNKNOWN_ARTIST, "", "Old")]
+        self.assertEqual(discover.added_artists(tracks, ["Fav"]), ["Old", "New"])
+
+    def test_a_new_track_refreshes_the_cached_suggestions(self):
+        started = []
+        age = discover.REFRESH_AFTER_ADD_S + 1
+        saved = dict(discover._state)
+        discover._state.update(cache={"p": [time.time() - age, {"results": [1], "taste": {}}, "a"]}, busy=set())
+        try:
+            with mock.patch.object(profiles, "get_data"), mock.patch.object(
+                discover, "_newest", side_effect=["a", "b", "b"]
+            ), mock.patch.object(
+                discover.threading, "Thread", side_effect=lambda **k: started.append(k) or mock.Mock()
+            ):
+                self.assertFalse(discover.for_profile("p")["refreshing"])
+                for _ in range(2):
+                    d = discover.for_profile("p")
+                    self.assertEqual((d["refreshing"], d["results"]), (True, [1]))
+            self.assertEqual(len(started), 1)
+        finally:
+            discover._state.update(saved)
+
+    def test_several_tracks_in_a_row_do_not_restart_the_searches(self):
+        saved = dict(discover._state)
+        discover._state.update(cache={"p": [time.time() - 60, {"results": [1], "taste": {}}, "a"]}, busy=set())
+        try:
+            with mock.patch.object(profiles, "get_data"), mock.patch.object(discover, "_newest", return_value="b"):
+                self.assertFalse(discover.for_profile("p")["refreshing"])
+        finally:
+            discover._state.update(saved)
+
+    def test_pick_limits_per_artist_and_long_videos(self):
+        cands = {
+            str(i): (10 - i, self.video(str(i), f"Prospa - {i}", duration=900 if i < 5 else 200)) for i in range(10)
+        }
+        picked = discover.pick(cands, 10, 4, set(), [0])
+        self.assertEqual(len(picked), 4)
+        picked = discover.pick(cands, 10, 10, set(), [0])
+        self.assertEqual(sum(v["duration"] > discover.LONG_VIDEO_S for v in picked), discover.MAX_LONG_VIDEOS)
+
+
+class PlayerCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        for i, version in enumerate(("2", "2", "1", "2", "2")):
+            self.write(f"player{i}.json", version, 1000 + i)
+        self.write("lib.json", "1", 1)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir)
+
+    def write(self, name, version, mtime):
+        path = os.path.join(self.dir, name)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"yt-dlp_version": version, "data": "x" * 500}, f)
+        os.utime(path, (mtime, mtime))
+
+    def test_old_players_and_other_versions_are_removed(self):
+        ytworker.trim_player_cache(self.dir, "2")
+        self.assertEqual(sorted(os.listdir(self.dir)), ["lib.json", "player3.json", "player4.json"])
+        ytworker.trim_player_cache(self.dir, "2", keep=0)
+        self.assertEqual(os.listdir(self.dir), ["lib.json"])
+        ytworker.trim_player_cache(os.path.join(self.dir, "missing"), "2")
+
+    def test_only_errors_a_player_can_cause_clear_the_cache(self):
+        for msg in ("Requested format is not available", "HTTP Error 403: Forbidden", "n challenge solving failed"):
+            self.assertTrue(ytworker.PLAYER_ERROR_RE.search(msg), msg)
+        for msg in ("This video is unavailable", "The read operation timed out"):
+            self.assertIsNone(ytworker.PLAYER_ERROR_RE.search(msg), msg)
+
+
+class SearchSessionTest(unittest.TestCase):
+    def test_a_session_is_reused_but_not_after_an_error(self):
+        made = []
+
+        class FakeYdl:
+            def __init__(self, params):
+                self.params = dict(params)
+                made.append(self)
+
+            def extract_info(self, url, download):
+                if url == "bad":
+                    raise ValueError
+                return {"entries": [{"id": url, "n": self.params["playlistend"]}, None]}
+
+            def close(self):
+                pass
+
+        fake = mock.Mock(YoutubeDL=FakeYdl)
+
+        def flat(url, n):
+            return ytworker.flat(fake, {}, {"url": url, "n": n, "opts": {}})
+
+        with mock.patch.dict(ytworker._session, ydl=None, left=0):
+            self.assertEqual(flat("a", 12), [{"id": "a", "n": 12}])
+            self.assertEqual(flat("b", 30), [{"id": "b", "n": 30}])
+            self.assertEqual(len(made), 1)
+            with self.assertRaises(ValueError):
+                flat("bad", 1)
+            flat("c", 1)
+            self.assertEqual(len(made), 2)
+            ytworker._session["left"] = 0
+            flat("d", 1)
+            self.assertEqual(len(made), 3)
+
+
+@unittest.skipUnless(importlib.util.find_spec("yt_dlp"), "needs yt_dlp")
+class YtWorkerTest(unittest.TestCase):
+    def test_a_silent_worker_is_killed_and_restarted(self):
+        worker = ytdlp.Worker("test")
+        try:
+            self.assertTrue(worker.ensure()["version"])
+            first = worker.proc.pid
+            with self.assertRaises(RuntimeError):
+                worker.call("flat", {"url": "https://www.youtube.com/results?search_query=x", "n": 1, "opts": {}}, 0.01)
+            self.assertIsNone(worker.proc)
+            with self.assertRaisesRegex(RuntimeError, "unknown operation"):
+                worker.call("nope", {}, 60)
+            self.assertNotEqual(worker.proc.pid, first)
+        finally:
+            worker.kill()
+
+
+if __name__ == "__main__":
+    unittest.main()
