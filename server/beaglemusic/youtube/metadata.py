@@ -18,6 +18,9 @@ NOISE_RE = re.compile(
 )
 FEAT_RE = re.compile(r"\b(?:featuring|feat\.?|ft\.?)\s+", re.I)
 TOPIC_RE = re.compile(r"\s+-\s+Topic$")
+HASHTAGS_RE = re.compile(r"(?:\s+#[^\W\d]\w*)+\s*$")
+# "I.U.B- Agadir": a space on one side is enough, so that hyphenated names stay whole.
+PARTS_RE = re.compile(r"\s+[-–—|]\s*|\s*[-–—|]\s+")
 
 
 def split_dash(title):
@@ -41,18 +44,57 @@ def channel_name(meta):
     return TOPIC_RE.sub("", meta.get("channel") or meta.get("uploader") or "").strip()
 
 
+def name_core(name):
+    """'DJ Iub' and 'I.U.B' -> 'iub'."""
+    return re.sub(r"[\W_]+", "", re.sub(r"^\s*dj\b", "", (name or "").lower()))
+
+
+def around_name(title, name):
+    """What comes before and after name when it is one of the dash-separated parts of a title, else None."""
+    core, start = name_core(name), 0
+    cuts = [m.span() for m in PARTS_RE.finditer(title or "")]
+    if not core or not cuts:
+        return None
+    for i, (end, following) in enumerate([*cuts, (len(title), len(title))]):
+        if name_core(title[start:end]) == core:
+            return (
+                title[: cuts[i - 1][0]] if i else "",
+                title[following:],
+                title[slice(*cuts[i - 1])].strip() if i else "",
+            )
+        start = following
+    return None
+
+
+def own_channel(meta):
+    """The channel, when the title names it too: 'Some Series - I.U.B- Song' on the channel DJ Iub."""
+    channel, title = channel_name(meta), meta.get("title")
+    if LABEL_RE.search(channel) or not around_name(title, channel):
+        return ""
+    # 'Lynda - Song' on the channel LYNDA: the title has the nicer spelling
+    return next((a for a in title_artists(title) if a.lower() == channel.lower()), channel)
+
+
 def pick_artist(meta):
-    """YouTube's artist field when it names a person, then 'Artist - Song' in the title, then the channel."""
+    """YouTube's artist field when it names a person, then a channel that the title names too, then 'Artist - Song' in
+    the title, then the channel."""
     artists = meta.get("artists") if isinstance(meta.get("artists"), list) else None
     named = split_artists(", ".join(artists) if artists else meta.get("artist") or "", keep_labels=False)
-    return (named or title_artists(meta.get("title")) or [channel_name(meta) or UNKNOWN_ARTIST])[0]
+    if named:
+        return named[0]
+    return own_channel(meta) or (title_artists(meta.get("title")) or [channel_name(meta) or UNKNOWN_ARTIST])[0]
 
 
 def clean_title(title, artist):
     """'Prospa - Dreams (Featuring X) [Official Video]' -> 'Dreams (feat. X)'."""
-    t = NOISE_RE.sub("", title or "").strip()
+    t = HASHTAGS_RE.sub("", NOISE_RE.sub("", title or "")).strip()
+    around = around_name(t, artist)
+    if around:
+        before, after, separator = around
+        # 'Artist - Song' and 'Series - Artist - Song', but 'Song - Artist' and 'Song | Artist - Genre'
+        t = before if before and (separator == "|" or not after) else after
     dash = split_dash(t)
-    if dash and artist and artist.lower() in dash[0].lower():
+    if not around and dash and artist and artist.lower() in dash[0].lower():
         t = dash[1].strip()
     return " ".join(FEAT_RE.sub("feat. ", t).split()) or (title or "").strip()
 
@@ -66,7 +108,7 @@ def title_core(title):
 
 def song_core(video_title):
     """'Prospa - Dreams (Featuring X) [Official Video]' -> 'dreams': recognises the same song uploaded twice."""
-    t = NOISE_RE.sub("", video_title or "")
+    t = HASHTAGS_RE.sub("", NOISE_RE.sub("", video_title or ""))
     dash = split_dash(t)
     return title_core(dash[1] if dash else t)
 

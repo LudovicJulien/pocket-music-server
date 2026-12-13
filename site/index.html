@@ -192,33 +192,53 @@ input[type=range]:focus-visible::-webkit-slider-thumb{width:10px;height:10px;bor
 .right{display:flex;justify-content:flex-end;align-items:center;gap:12px}
 .right input[type=range]{flex:none;width:96px}
 
-.np{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:40;display:flex;flex-direction:column;padding:20px 28px 28px;background:linear-gradient(180deg,rgba(0,0,0,.15),#000 96%),var(--tint);transform:translateY(102%);transition:transform .38s cubic-bezier(.2,.8,.2,1),background-color .6s,visibility 0s linear .38s;visibility:hidden;overscroll-behavior:contain}
-.np.open{transform:none;visibility:visible;transition:transform .38s cubic-bezier(.2,.8,.2,1),background-color .6s,visibility 0s}
-.np.drag{transition:none!important}
-.np-top{display:flex;justify-content:space-between;align-items:center}
+/* Now Playing: a sheet over the page. Only transforms and opacity move, and nothing is blurred: see npGlide(). */
+.np{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:40;display:flex;flex-direction:column;padding:20px 28px 28px;color:#fff;background:linear-gradient(180deg,rgba(255,255,255,.07),transparent 38%,rgba(0,0,0,.42)) var(--npc,#2c2c2e);transform:translateY(100%);transition:background-color .6s;visibility:hidden;overscroll-behavior:contain}
+.np.open{transform:none;visibility:visible}
+.np.moving{visibility:visible;will-change:transform;border-radius:26px 26px 0 0}.np.moving #nfly{will-change:transform}
+/* the small cover is the one that flies */
+.player:has(~.np.moving.cover) #pcv{visibility:hidden}
+#npshade{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:39;background:#000;opacity:0;visibility:hidden;pointer-events:none}
+#npshade.on{visibility:visible;will-change:opacity}
+#close-np{flex:none;display:grid;place-items:center;width:100%;height:30px}#close-np::before{content:'';width:56px;height:5px;border-radius:3px;background:rgba(255,255,255,.42)}#close-np:focus-visible{outline:0}#close-np:focus-visible::before{background:#fff}
 .np-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:40px;align-items:center;min-height:0;max-width:1100px;width:100%;margin:0 auto}
 .np-art{display:flex;flex-direction:column;gap:22px;align-items:center;min-width:0}
-#ncv{width:min(44vh,100%,420px)}
-.np-art .cv{width:100%;border-radius:14px;box-shadow:0 30px 70px rgba(0,0,0,.55)}
+#nfly,#ncv{width:min(44vh,100%,420px)}#nfly #ncv{width:100%}
+.np-art .cv{width:100%;border-radius:12px}
 #res{margin-top:8px}
 .np-meta{width:min(44vh,100%,420px)}
-.np-meta h2{font-size:22px;letter-spacing:-.01em;display:flex;justify-content:space-between;gap:10px;align-items:center}
-.np-meta h2>.mq{flex:1 1 0;min-width:0;width:auto}
-.np-meta p{color:rgba(255,255,255,.7);margin-top:2px;min-width:0}
-.np-meta .lic{font-size:12px;color:rgba(255,255,255,.55);margin-top:6px}
-.np-meta .lic a{text-decoration:underline}
-.np-ctl{width:min(44vh,100%,420px);display:flex;flex-direction:column;gap:12px;align-items:center}
+.np-meta{display:flex;align-items:center;gap:12px}.np-meta .nx{flex:1 1 0;min-width:0}
+.np-meta h2{font-size:21px;letter-spacing:-.01em;line-height:1.25}
+.np-meta p{font-size:19px;line-height:1.3;color:rgba(255,255,255,.62);min-width:0}
+.np-ctl{width:min(44vh,100%,420px);display:flex;flex-direction:column;gap:20px;align-items:center}
 .np-ctl .prog{max-width:none}
-.np-ctl .b{display:flex;align-items:center;gap:26px}
-.qpanel{background:rgba(0,0,0,.22);border-radius:16px;padding:10px;max-height:min(62vh,560px);overflow:auto}
-.qpanel h3{padding:8px 10px;font-size:15px}
-.qi{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;cursor:pointer;width:100%;text-align:left}
-@media (hover:hover){.qi:hover{background:rgba(255,255,255,.1)}}.qi.cur{background:rgba(255,255,255,.16)}
-.qi .cv{width:38px;border-radius:5px}.qi div{min-width:0}.qi .t,.qi .a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qi .a{font-size:12px;color:rgba(255,255,255,.65)}
+.np-ctl .b{display:flex;align-items:center;justify-content:center;gap:clamp(26px,12vw,50px);width:100%}.np-ctl .b .ib{color:#fff;font-size:42px}.np-ctl .b #nplay{font-size:52px}
+.nvol{display:flex;align-items:center;gap:12px;width:100%;color:rgba(255,255,255,.6);font-size:17px}.nvol svg{display:block}
+.np-foot{display:flex;justify-content:space-around;width:100%}.np-foot .ib{width:44px;height:44px;font-size:23px;color:rgba(255,255,255,.62)}.np-foot .ib.on{color:#fff;background:rgba(255,255,255,.16)}
+.npq{min-width:0;min-height:0}
+.qpills{display:flex;gap:9px}.qpills .ib{flex:1 1 0;height:38px;padding:0;border-radius:19px;font-size:19px;color:#fff;background:rgba(255,255,255,.15)}.qpills .ib.on{color:#1c1c1e;background:rgba(255,255,255,.9)}
+.qh{padding:20px 0 8px}.qh h3{font-size:17px;line-height:1.3}.qh p{font-size:14px;color:rgba(255,255,255,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qh p:empty{display:none}
+@media (min-width:901px){#np-q{display:none}}
+.qpanel{max-height:min(56vh,520px);overflow:auto;overscroll-behavior:contain;scrollbar-width:none}.qpanel::-webkit-scrollbar{display:none}
+.qi{display:flex;gap:13px;align-items:center;padding:6px 0;border-radius:8px;cursor:pointer;width:100%;text-align:left}
+@media (hover:hover){.qi:hover{background:rgba(255,255,255,.1)}}
+.qi .cv{width:46px;border-radius:6px}.qi .t{font-size:16px}.qi div{min-width:0}.qi .t,.qi .a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qi .a{font-size:14px;color:rgba(255,255,255,.65)}
 #toast{position:fixed;left:50%;bottom:calc(var(--bar) + 16px);transform:translate(-50%,20px);background:#3a3a3c;padding:10px 16px;border-radius:10px;opacity:0;pointer-events:none;transition:.25s;z-index:60;max-width:90vw;box-shadow:0 10px 30px rgba(0,0,0,.4)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .tabbar{display:none}
-@media (max-width:900px){.np-body{grid-template-columns:1fr}.qpanel{display:none}.np.q .np-art{display:none}.np.q .qpanel{display:block;max-height:70vh}}
+@media (max-width:900px){
+ .np-body{display:flex;flex-direction:column;gap:0;align-items:stretch;max-width:520px}.np-art{display:contents}
+ /* the cover takes the room the controls leave */
+ #nfly{flex:1 1 0;min-height:0;width:100%;display:grid;place-items:center;container-type:size}#nfly #ncv{width:min(100cqw,100cqh)}
+ .np-meta{width:100%;margin-top:clamp(12px,3.2vh,30px)}.np-ctl{width:100%;margin-top:clamp(8px,2.2vh,20px);gap:clamp(10px,2.6vh,24px)}
+ .npq{display:none}
+ /* queue: the cover shrinks into a header beside the title, the upcoming songs take its room */
+ .np.q .np-body{display:grid;grid-template:auto minmax(0,1fr) auto/68px minmax(0,1fr);column-gap:14px}
+ .np.q #nfly{grid-area:1/1;height:68px;margin-top:10px}.np.q #ncv .cv{transform:none;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+ .np.q .np-meta{grid-area:1/2;margin-top:10px}.np.q .np-meta h2{font-size:17px}.np.q .np-meta p{font-size:16px}
+ .np.q .npq{grid-area:2/1/3/3;display:flex;flex-direction:column;padding-top:18px}.np.q .qpanel{flex:1 1 0;min-height:0;max-height:none;-webkit-mask-image:linear-gradient(#000 calc(100% - 26px),transparent);mask-image:linear-gradient(#000 calc(100% - 26px),transparent);padding-bottom:22px}
+ .np.q .np-ctl{grid-area:3/1/4/3}
+}
 @media (max-width:760px){
  :root{--bar:64px}
  .app{grid-template-columns:1fr}
@@ -237,7 +257,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb{width:10px;height:10px;bor
  .row{grid-template-columns:42px minmax(0,1fr) 30px 40px 26px}.row .rn,.row .ra{display:none}
  .fav,.more{opacity:1}
  .hero-in,.dh{flex-direction:column;align-items:flex-start}.cv.xl,.dh .cv{width:160px}
- .np{padding:calc(14px + var(--sat)) 18px calc(22px + env(safe-area-inset-bottom)*.5)}#toast{bottom:calc(var(--bar) + var(--tabs) + 14px - var(--gap))}
+ .np{padding:calc(6px + var(--sat)) 30px calc(10px + env(safe-area-inset-bottom)*.8)}#toast{bottom:calc(var(--bar) + var(--tabs) + 14px - var(--gap))}
 }
 
 .menuw{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:70}
@@ -293,7 +313,8 @@ input[type=range]:focus-visible::-webkit-slider-thumb{width:10px;height:10px;bor
 .cv .mos{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}
 .cv .mos img{position:static;width:100%;height:100%;object-fit:cover}
 .newpl{text-align:left;width:100%}.newpl .cv{background:rgba(255,255,255,.07);border:2px dashed rgba(255,255,255,.22);box-shadow:none;color:var(--dim)}
-.np-meta .nb{display:flex;gap:6px;flex:none}
+.np-meta .nb{display:flex;gap:12px;flex:none}
+.nb .ib{position:relative;width:34px;height:34px;padding:0;font-size:19px;color:#fff;background:rgba(255,255,255,.16)}.nb .ib::after{content:'';position:absolute;inset:-6px}.nb .ib.on{color:#fff}
 body.mdl-open{overflow:hidden}
 #toast{z-index:95}#toast.show.tap{pointer-events:auto;cursor:pointer}
 .pl-info{touch-action:pan-y}
@@ -311,13 +332,12 @@ body.mdl-open{overflow:hidden}
 
 #view.enter{animation:vin .3s cubic-bezier(.2,.8,.2,1)}
 @keyframes vin{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.cv img{opacity:0;transition:opacity .45s ease}.cv img.ok{opacity:1}
+.cv img{opacity:0;transition:opacity .45s ease}.cv img.ok{opacity:1}.cv img.known{transition:none}
 /* a page we come back to is already known: nothing fades in again */
 #view.still .cv img{opacity:1;transition:none}#view.still .cv::before{display:none!important}#view.still .hero{transition:none}
 .cv:has(img:not(.ok))::before{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.2) 50%,transparent 70%);background-size:220% 100%;animation:shim 1.4s linear infinite}
 @keyframes shim{from{background-position:130% 0}to{background-position:-130% 0}}
 .ph{width:18px;height:18px;flex:none}
-.np-r{display:flex;gap:4px}
 
 .hhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .lk{color:var(--accent);font-size:14px;padding:4px 2px}
@@ -359,24 +379,12 @@ body.who-open{overflow:hidden}
 body.theme-off .app::before{opacity:0}
 .sidebar{background:rgba(12,12,13,.74);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px)}
 
-.np>*{position:relative;z-index:1}
-.np>.np-bg{position:absolute;z-index:0;inset:0;overflow:hidden;pointer-events:none}
-.np-bg .bl{position:absolute;inset:-25%;background-size:cover;background-position:center;filter:blur(62px) saturate(1.8) brightness(.8);opacity:0;transition:opacity 1.1s ease;animation:drift 38s ease-in-out infinite alternate;will-change:transform,opacity}
-.np-bg .bl+.bl{animation-duration:47s;animation-direction:alternate-reverse}
-.np-bg .bl.on{opacity:.95}
-.np-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.16),rgba(0,0,0,.5) 55%,rgba(0,0,0,.92))}
-@keyframes drift{from{transform:scale(1.05) translate3d(-3%,-2%,0) rotate(0)}to{transform:scale(1.22) translate3d(3%,3%,0) rotate(6deg)}}
-#ncv .cv{transform:scale(.8);box-shadow:0 12px 30px rgba(0,0,0,.45);transition:transform .6s cubic-bezier(.34,1.4,.5,1),box-shadow .6s ease}
-body.is-playing #ncv .cv{transform:scale(1);box-shadow:0 34px 80px rgba(0,0,0,.6),0 0 120px -20px var(--tint)}
-#ncv.swap .cv{animation:covin .7s cubic-bezier(.2,.8,.2,1)}
-@keyframes covin{from{opacity:.15;filter:blur(10px)}to{opacity:1;filter:none}}
+#ncv .cv{transform:scale(.8);box-shadow:0 18px 44px rgba(0,0,0,.4);transition:transform .5s cubic-bezier(.32,.72,0,1)}#ncv .cv img{opacity:1;transition:none}#ncv .cv::before{display:none!important}
+body.is-playing #ncv .cv{transform:none}
+#ncv.swap .cv img{animation:covin .4s ease}
+@keyframes covin{from{opacity:.2}}
 .np-meta.swap{animation:metain .55s cubic-bezier(.2,.8,.2,1)}
 @keyframes metain{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.eqb{display:flex;gap:3px;align-items:flex-end;height:18px}
-.eqb i{width:3px;height:100%;border-radius:2px;background:rgba(255,255,255,.88);transform-origin:bottom;transform:scaleY(.22);animation:eqb 1s ease-in-out infinite;animation-play-state:paused}
-.eqb i:nth-child(2){animation-delay:.18s}.eqb i:nth-child(3){animation-delay:.38s}.eqb i:nth-child(4){animation-delay:.08s}
-body.is-playing .eqb i{animation-play-state:running}
-@keyframes eqb{0%,100%{transform:scaleY(.25)}35%{transform:scaleY(1)}65%{transform:scaleY(.5)}}
 
 .grip{display:grid;place-items:center;width:30px;height:34px;color:var(--dim);font-size:18px;cursor:grab;touch-action:none;border-radius:6px;flex:none;user-select:none;-webkit-user-select:none}
 @media (hover:hover){.grip:hover{color:#fff;background:rgba(255,255,255,.08)}}
@@ -422,12 +430,7 @@ body.is-playing .eqb i{animation-play-state:running}
 .rcb-t{font-size:clamp(20px,3.4vw,28px);font-weight:800;letter-spacing:-.03em}.rcb-s{opacity:.8;margin-top:2px}
 .rcb svg{font-size:22px;flex:none}
 
-#ncv{transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transform-style:preserve-3d;transition:transform .55s cubic-bezier(.2,.8,.2,1);will-change:transform}
-#ncv.tilt{transition:transform .09s linear}
-#ncv .cv{border-radius:14px}
-#ncv .cv::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:var(--go,0);transition:opacity .4s;background:radial-gradient(circle at var(--gx,50%) var(--gy,30%),rgba(255,255,255,.5),transparent 58%);mix-blend-mode:soft-light}
 
-.np.peek{visibility:visible;border-radius:24px 24px 0 0}
 
 .sk{position:relative;overflow:hidden;background:rgba(255,255,255,.07);border-radius:8px}
 .sk::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.12) 50%,transparent 70%);background-size:220% 100%;animation:shim 1.4s linear infinite}
@@ -437,7 +440,7 @@ body.is-playing .eqb i{animation-play-state:running}
 .sk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;margin-bottom:26px}
 .sk-card{aspect-ratio:1;border-radius:10px}
 .sk-r{height:52px;border-radius:10px;margin-bottom:8px}
-@media (prefers-reduced-motion:reduce){.sk::after{animation:none}#ncv{transition:none}}
+@media (prefers-reduced-motion:reduce){.sk::after{animation:none}}
 
 .ac{position:relative}
 .sg{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:30;list-style:none;margin:0;padding:6px;border-radius:14px;background:rgba(44,44,48,.98);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 14px 40px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.08);max-height:min(46vh,340px);overflow:auto}
@@ -477,7 +480,7 @@ main{overscroll-behavior:contain;overflow-x:hidden}
 /* time bar: the whole strip is draggable, see scrub() */
 .prog{touch-action:none;cursor:pointer}
 .prog input[type=range]{pointer-events:none}
-.np-ctl .prog{padding:16px 0;margin:-10px 0}
+.np-ctl .prog{padding:16px 0 0;margin:-8px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:4px 0;color:rgba(255,255,255,.55);font-size:12px}.np-ctl .prog input{grid-area:1/1/2/3;width:100%;margin:0}.np-ctl .prog span{width:auto}.np-ctl .prog span:first-child{text-align:left}.np-ctl .prog span:last-child{text-align:right}
 .np-ctl .prog input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:5px;transition:height .18s}
 .np-ctl .prog.scrub input[type=range]::-webkit-slider-runnable-track{height:12px}
 .prog.scrub{color:#fff}
@@ -509,29 +512,13 @@ main{overscroll-behavior:contain;overflow-x:hidden}
 }
 
 
-body.np-on{background:#000}
-.app{background:var(--bg);transform-origin:50% 0;transition:transform .5s cubic-bezier(.32,.72,0,1),border-radius .5s cubic-bezier(.32,.72,0,1),filter .5s}
-body.np-on .app{transform:scale(.92) translateY(14px);border-radius:18px;overflow:hidden;filter:brightness(.6)}
-body.np-drag .app{transition:none;transform:scale(calc(1 - .08*var(--npp,1))) translateY(calc(14px*var(--npp,1)));border-radius:calc(18px*var(--npp,1));overflow:hidden;filter:brightness(calc(1 - .4*var(--npp,1)))}
-.np{transition-timing-function:cubic-bezier(.32,.72,0,1)!important}
-.np.drag{border-radius:22px 22px 0 0;overflow:hidden}
+.app{background:var(--bg)}
 #ncv.swipe{transition:none!important}
 #ncv.snap{transition:transform .32s cubic-bezier(.32,.72,0,1),opacity .32s!important}
-/* gradients rather than blur, which is too heavy for phones */
-.np-bg .blob{position:absolute;width:90vmax;height:90vmax;border-radius:50%;opacity:.55;mix-blend-mode:screen;will-change:transform;transition:opacity 1.2s}
-.np-bg .b1{background:radial-gradient(circle,var(--b1,#ff0f33) 0,transparent 62%);left:-38vmax;top:-34vmax;animation:bl1 17s ease-in-out infinite alternate}
-.np-bg .b2{background:radial-gradient(circle,var(--b2,#5e5ce6) 0,transparent 62%);right:-44vmax;top:4vh;animation:bl2 21s ease-in-out infinite alternate}
-.np-bg .b3{background:radial-gradient(circle,var(--b3,#ff9f0a) 0,transparent 62%);left:-20vmax;bottom:-50vmax;animation:bl3 25s ease-in-out infinite alternate}
-@keyframes bl1{to{transform:translate3d(28vmax,22vmax,0) scale(1.25)}}
-@keyframes bl2{to{transform:translate3d(-30vmax,18vmax,0) scale(.8)}}
-@keyframes bl3{to{transform:translate3d(18vmax,-30vmax,0) scale(1.2)}}
-body:not(.is-playing) .np-bg .blob{opacity:.32}
-body:not(.is-playing) .np-bg .blob,.np:not(.open):not(.peek):not(.drag) .np-bg>*{animation-play-state:paused}
 /* View Transitions: Safari 18+, Chrome Android */
-::view-transition-group(hero),::view-transition-group(npcv){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
+::view-transition-group(hero){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.26s}
-::view-transition-old(hero),::view-transition-new(hero),::view-transition-old(npcv),::view-transition-new(npcv){height:100%;object-fit:cover}
-.np.vt{transition:none!important}
+::view-transition-old(hero),::view-transition-new(hero){height:100%;object-fit:cover}
 
 @media (pointer:coarse){
  .card .cv,.btn,.ib,.libcats a,.row,.mback{transition:transform .28s cubic-bezier(.34,1.56,.64,1),background-color .2s}
@@ -559,6 +546,8 @@ body:not(.is-playing) .np-bg .blob,.np:not(.open):not(.peek):not(.drag) .np-bg>*
 /* an album page takes the colour of its cover, see pageTint() */
 #pgbg{position:fixed;inset:0 0 calc(0px - var(--gap));z-index:-1;pointer-events:none;opacity:0;transition:opacity .5s,background-color .5s;background-color:var(--bg);background-image:linear-gradient(rgba(255,255,255,.05),transparent 45%,rgba(0,0,0,.22))}
 body[data-v=album]:not(.theme-off) #pgbg{opacity:1}
+/* an animated page change brings its own fade: a second one on the background would show as a flash */
+body.bgcut #pgbg{transition:none}
 body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
 .btn.white{background:#fff;color:#000}@media (hover:hover){.btn.white:hover{background:#e5e5ea}}
 .alb-m{font-size:13px}
@@ -679,19 +668,21 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
   <div class="right"><button class="ib sm" id="xfbtn" aria-label="Crossfade" aria-haspopup="menu"></button><button class="ib sm" id="qbtn" aria-label="Queue"></button><span class="ib sm" id="vic"></span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></div>
 </footer>
 
+<div id="npshade"></div>
 <section class="np" id="np" aria-label="Now Playing">
-  <div class="np-bg" aria-hidden="true"><i class="bl"></i><i class="bl"></i><i class="blob b1"></i><i class="blob b2"></i><i class="blob b3"></i></div>
-  <div class="np-top"><button class="ib" id="close-np" aria-label="Minimize"></button><span class="eqb" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="np-r"><button class="ib" id="np-xf" aria-label="Crossfade" aria-haspopup="menu"></button><button class="ib" id="np-q" aria-label="Queue"></button></span></div>
+  <button id="close-np" aria-label="Minimize"></button>
   <div class="np-body">
     <div class="np-art">
-      <div id="ncv"></div>
-      <div class="np-meta"><h2><span class="mq" id="nt"></span><span class="nb"><button class="ib sm" id="nfav" aria-label="Favourite"></button><button class="ib sm" id="nmore" aria-label="More options" aria-haspopup="menu"></button></span></h2><p><span class="mq lnk" id="na" role="button" tabindex="0" aria-haspopup="menu"></span></p><p class="lic" id="nl"></p></div>
+      <div id="nfly"><div id="ncv"></div></div>
+      <div class="np-meta"><div class="nx"><h2><span class="mq" id="nt"></span></h2><p><span class="mq lnk" id="na" role="button" tabindex="0" aria-haspopup="menu"></span></p></div><div class="nb"><button class="ib" id="nfav" aria-label="Favourite"></button><button class="ib" id="nmore" aria-label="More options" aria-haspopup="menu"></button></div></div>
       <div class="np-ctl">
         <div class="prog"><span id="ntc">0:00</span><input type="range" id="nseek" min="0" max="1000" value="0" aria-label="Position"><span id="ntd">0:00</span></div>
-        <div class="b"><button class="ib" id="nshuf" aria-label="Shuffle"></button><button class="ib big" id="nprev" aria-label="Previous"></button><button class="ib big" id="nplay" aria-label="Play" style="font-size:44px"></button><button class="ib big" id="nnext" aria-label="Next"></button><button class="ib" id="nrep" aria-label="Repeat"></button></div>
+        <div class="b"><button class="ib" id="nprev" aria-label="Previous"></button><button class="ib" id="nplay" aria-label="Play"></button><button class="ib" id="nnext" aria-label="Next"></button></div>
+        <div class="nvol" id="nvolr"><span id="nvl"></span><input type="range" id="nvol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"><span id="nvh"></span></div>
+        <div class="np-foot"><button class="ib" id="np-air" aria-label="AirPlay"></button><button class="ib" id="np-q" aria-label="Queue"></button></div>
       </div>
     </div>
-    <div class="qpanel" id="qpanel"></div>
+    <div class="npq"><div class="qpills"><button class="ib" id="nshuf" aria-label="Shuffle"></button><button class="ib" id="nrep" aria-label="Repeat"></button><button class="ib" id="np-xf" aria-label="Crossfade" aria-haspopup="menu"></button></div><div class="qh"><h3>Continue Listening</h3><p id="qfrom"></p></div><div class="qpanel" id="qpanel"></div></div>
   </div>
 </section>
 
@@ -706,6 +697,8 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
 const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+/* Now Playing counts down, the bar at the bottom shows the length */
+const endT=(sel,d,t)=>sel==='#ntd'?'-'+fmt(d-t):fmt(d);
 const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const sess={get(k){try{return sessionStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}};
@@ -725,7 +718,10 @@ const ic={
  rep1:S('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M7 21l-3-3 3-3M11.5 10.5l1.3-.8v5"/>'),
  heart:S('<path d="M12 20.3s-8-4.6-8-10.4A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8 2.3c0 5.8-8 10.4-8 10.4z"/>'),
  queue:S('<path d="M4 6h16M4 12h16M4 18h8M16 15.5v5l4-2.5z"/>'),
+ ql:S('<path d="M9.500 6H20M9.500 12H20M9.500 18H20"/><path d="M4.800 6h.01M4.800 12h.01M4.800 18h.01" stroke-width="2.800"/>'),
  vol:S('<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'),
+ volL:S('<path d="M8 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>'),
+ air:S('<path d="M7.200 17.300a7.800 7.800 0 1 1 9.600 0M9.300 14.300a4 4 0 1 1 5.400 0"/><path d="M12 14.800l4 5.700H8z" fill="currentColor"/>'),
  down:S('<path d="M5 9l7 7 7-7"/>'),
  home:S('<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>'),
  note:S('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
@@ -766,15 +762,19 @@ let errRetry='';
 
 
 const hue=s=>{let h=0;for(const c of String(s)){h=(h*31+c.charCodeAt(0))>>>0}return h%360};
+/* Pages are rebuilt on every visit. A cover that was already shown is kept, and put back as is: it neither loads, decodes
+   nor fades in again. watchImg() fills and uses this. */
+const kept=new Map(),KEPT_MAX=80;
+const pic=src=>`<img src="${esc(src)}" alt="" ${kept.has(src)?'class="ok known" decoding="sync"':'loading="lazy" decoding="async"'} onerror="this.remove()">`;
 function cv(t,cls){const h=hue((t.title||'')+(t.artist||''));
  const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
  const src=cls==='sm'&&t.thumb?t.thumb:t.cover;
- return `<div class="cv ${cls||''}" style="background:${bg}">${src?`<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`:`<span>${ic.note}</span>`}</div>`}
+ return `<div class="cv ${cls||''}" style="background:${bg}">${src?pic(src):`<span>${ic.note}</span>`}</div>`}
 function toast(m,tap){const e=$('#toast');e.textContent=m;e.onclick=tap||null;e.classList.toggle('tap',!!tap);e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),tap?8000:3200)}
 function av(name,cls){const im=(artistImg[name]||{}).image,h=hue(name||'?');
  const ini=String(name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase()||'?';
  const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
- return `<div class="cv av ${cls||''}" style="background:${bg}"><b>${esc(ini)}</b>${im?`<img src="${esc(im)}" alt="" loading="lazy" onerror="this.remove()">`:''}</div>`}
+ return `<div class="cv av ${cls||''}" style="background:${bg}"><b>${esc(ini)}</b>${im?pic(im):''}</div>`}
 const albumKey=t=>(t.artist||'')+'\u0001'+(t.album||t.title);
 function albumsOf(tr){const m=new Map();tr.forEach(t=>{const k=albumKey(t);if(!m.has(k))m.set(k,{key:k,name:t.album||t.title,artist:t.artist,tracks:[]});m.get(k).tracks.push(t)});return[...m.values()]}
 function artistsOf(tr){const m=new Map();tr.forEach(t=>{const k=t.artist||'Unknown artist';if(!m.has(k))m.set(k,{name:k,tracks:[]});m.get(k).tracks.push(t)});return[...m.values()]}
@@ -784,16 +784,6 @@ function tintFor(t){const h=hue((t.title||'')+(t.artist||'')),fb=`hsl(${h} 62% 4
  if(!t.cover)return Promise.resolve(fb);
  return new Promise(res=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.drawImage(im,0,0,8,8);const d=x.getImageData(0,0,8,8).data;let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
   const col=`rgb(${Math.round(r/n*.8)},${Math.round(g/n*.8)},${Math.round(b/n*.8)})`;tintCache.set(t.id,col);res(col)}catch(e){res(fb)}};im.onerror=()=>res(fb);im.src=t.cover})}
-
-
-const palCache=new Map();
-function paletteFor(t){const h=hue((t.title||'')+(t.artist||'')),fb=[`hsl(${h} 80% 55%)`,`hsl(${(h+60)%360} 75% 50%)`,`hsl(${(h+300)%360} 75% 50%)`];
- if(palCache.has(t.id))return Promise.resolve(palCache.get(t.id));
- if(!t.cover)return Promise.resolve(fb);
- return new Promise(res=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=20;const x=c.getContext('2d');x.drawImage(im,0,0,20,20);const d=x.getImageData(0,0,20,20).data;
-   const bk=new Map();for(let i=0;i<d.length;i+=4){const [hh,ss,ll]=hslOf([d[i],d[i+1],d[i+2]]);if(ll<.12||ll>.92)continue;const k=Math.round(hh/30)%12,w=ss*ss+.02,b=bk.get(k)||{w:0,r:0,g:0,b:0};b.w+=w;b.r+=d[i]*w;b.g+=d[i+1]*w;b.b+=d[i+2]*w;bk.set(k,b)}
-   const top=[...bk.values()].sort((a,b)=>b.w-a.w).slice(0,3).map(b=>{const [hh,ss]=hslOf([b.r/b.w,b.g/b.w,b.b/b.w]);return `hsl(${Math.round(hh)} ${Math.round(Math.max(55,ss*100))}% 55%)`});
-   while(top.length<3)top.push(fb[top.length]);palCache.set(t.id,top);res(top)}catch(e){res(fb)}};im.onerror=()=>res(fb);im.src=t.cover})}
 
 
 let libRaw='';
@@ -832,7 +822,12 @@ function plcv(p,cls){const h=hue(p.name||'?'),bg=`linear-gradient(135deg,hsl(${h
  return `<div class="cv ${cls||''}" style="background:${bg}">${inner}</div>`}
 const plCard=p=>`<a class="card" href="#playlist/${encodeURIComponent(p.id)}">${plcv(p)}<div class="n">${esc(p.name)}</div><div class="s">${pTracks(p).length} song${pTracks(p).length===1?'':'s'}</div></a>`;
 const albumCard=a=>`<a class="card" href="#album/${encodeURIComponent(a.key)}">${cv(a.tracks[0])}<div class="n">${esc(a.name)}</div><div class="s">${esc(a.artist)}</div></a>`;
-const artistCard=a=>`<a class="card round" href="#artist/${encodeURIComponent(a.name)}">${av(a.name)}<div class="n" style="text-align:center">${esc(a.name)}</div><div class="s" style="text-align:center">${a.tracks.length} song${a.tracks.length===1?'':'s'}</div></a>`;
+const artistCard=(a,sub)=>`<a class="card round" href="#artist/${encodeURIComponent(a.name)}">${av(a.name)}<div class="n" style="text-align:center">${esc(a.name)}</div><div class="s" style="text-align:center">${typeof sub==='string'?sub:a.tracks.length+' song'+(a.tracks.length===1?'':'s')}</div></a>`;
+/* the artists this profile plays most, or the latest added ones until it has played something */
+const HOME_ARTISTS=12;
+function topArtists(rec){const all=artistsOf(rec),n=new Map(all.map(a=>[a,a.tracks.reduce((s,t)=>s+((plays[t.id]||{}).n||0),0)])),top=all.filter(a=>n.get(a)).sort((a,b)=>n.get(b)-n.get(a)).slice(0,HOME_ARTISTS);
+ const cards=top.length?top.map(a=>artistCard(a,n.get(a)+' play'+(n.get(a)===1?'':'s'))):all.slice(0,HOME_ARTISTS).map(a=>artistCard(a));
+ return `<div class="hhead"><h2 class="sec">${top.length?'Most played artists':'Artists'}</h2><a class="lk" href="#artists">See all</a></div><div class="shelf">${cards.join('')}</div>`}
 function empty(){return `<div class="empty"><div class="big" style="width:56px;height:56px">${ic.note}</div><h1>Your library is empty</h1><p>Search YouTube for music. The BeagleBone downloads it and keeps it for you.</p><a class="btn pri" href="#add">${ic.plus}Add music</a></div>`}
 
 const hist=()=>Array.isArray(PD.hist)?PD.hist:[];
@@ -906,8 +901,8 @@ function homeData(){const now=Date.now(),day=Math.floor(now/864e5);
 const V={
  home(){if(!lib.length)return instHint()+acctCard()+empty();
   const rec=lib.slice().reverse(),h=rec[0],hd=homeData();
-  const als=albumsOf(rec).slice(0,12),ars=artistsOf(lib).slice(0,12);
-  return `${instHint()}${acctCard()}<section class="hero" id="hero"><div class="hero-in">${cv(h,'xl')}<div><h1>${esc(h.title)}</h1><p>${esc(h.artist)}</p><div class="btns"><button class="btn pri" data-playid="${esc(h.id)}">${ic.play}Play</button><button class="btn" data-shufall data-all>${ic.shuf}Shuffle all</button></div></div></div></section>
+  const als=albumsOf(rec).slice(0,12);
+  return `${instHint()}${acctCard()}<section class="hero" id="hero"${tintCache.has(h.id)?` style="--c:${tintCache.get(h.id)}"`:''}><div class="hero-in">${cv(h,'xl')}<div><h1>${esc(h.title)}</h1><p>${esc(h.artist)}</p><div class="btns"><button class="btn pri" data-playid="${esc(h.id)}">${ic.play}Play</button><button class="btn" data-shufall data-all>${ic.shuf}Shuffle all</button></div></div></div></section>
   ${recapBanner()}
   <div id="disc"></div>
   ${shelf('Recently played','recent',hd.recent)}
@@ -915,7 +910,7 @@ const V={
   ${shelf('Rediscover','red',hd.red,t=>{const p=plays[t.id];return p?`Not played for ${Math.max(14,Math.round((Date.now()-p.last)/864e5))} days`:'Never played'})}
   <h2 class="sec">Recently added</h2><div class="shelf">${als.map(albumCard).join('')}</div>
   ${playlists.length?`<h2 class="sec">Playlists</h2><div class="grid">${playlists.slice(0,12).map(plCard).join('')}</div>`:''}
-  <h2 class="sec">Artists</h2><div class="grid">${ars.map(artistCard).join('')}</div>`},
+  ${topArtists(rec)}`},
  songs(){if(!lib.length)return empty();return `<h1 class="vt">Songs</h1><p class="sub">${lib.length} song${lib.length===1?'':'s'}</p>${actions()}${list(lib)}`},
  library(){if(!lib.length)return empty();
   const cats=[['#playlists','Playlists','list'],['#artists','Artists','user'],['#albums','Albums','disc'],['#songs','Songs','note'],['#favs','Favourites','heart']];
@@ -1042,19 +1037,31 @@ const VTITLE={home:'Home',library:'Library',albums:'Albums',artists:'Artists',so
 const hname=h=>{const i=h.indexOf('/');return i<0?h:h.slice(0,i)};
 function trackNav(h){const n=navStack.length;if(n>1&&navStack[n-2]===h){navStack.pop();return 'back'}if(navStack[n-1]!==h)navStack.push(h);if(navStack.length>60)navStack.shift();return 'fwd'}
 const VT=!!document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
-const DETAIL=new Set(['album','artist','playlist']),scrollMemo=new Map();let lastHash='';
+const DETAIL=new Set(['album','artist','playlist']),scrollMemo=new Map(),visited=new Set();let lastHash='';
 /* an album can be on several shelves: remember which of its cards was tapped */
 const cardIdx=new Map(),cardsFor=h=>$$('#view a.card').filter(a=>a.getAttribute('href')===h),cardFor=h=>{const c=cardsFor(h);return c[cardIdx.get(h)||0]||c[0]};
 let lastTap=-1e4;
 document.addEventListener('click',e=>{lastTap=performance.now();const c=e.target.closest('#view a.card');if(c){const h=c.getAttribute('href');cardIdx.set(h,cardsFor(h).indexOf(c))}},true);
 const inView=e=>{const b=e.getBoundingClientRect();return b.width>0&&b.bottom>0&&b.top<innerHeight&&b.right>0&&b.left<innerWidth};
+/* The back swipe of iOS slides the previous page in by itself: animating again would play the return twice.
+   Elsewhere (Android, desktop) the browser says so with hasUAVisualTransition. */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
+let uaSlid=false,swiped=false;
+/* One cover at a time flies between a card and its page. Naming another one releases the previous,
+   and the end of an interrupted flight must not touch the one that replaced it. */
+let flight=null,flying=null;
+function fly(el){if(flying)flying.style.viewTransitionName='';flying=el;if(el)el.style.viewTransitionName='hero'}
+/* the background reaches its final colour at once, before the transition photographs the new page */
+const bgSettled=async wait=>{await Promise.race([Promise.all([tinted,wait]),sleep(160)]);void getComputedStyle($('#pgbg')).opacity;document.body.classList.remove('bgcut')};
+function land(){flight=null;fly(null);$$('#view .vt-hero').forEach(c=>c.classList.remove('vt-hero'))}
 /* let the visible covers decode before the transition photographs the page */
 const settle=()=>Promise.race([Promise.all($$('#view .cv img').filter(inView).map(i=>i.decode().catch(()=>{}))),sleep(160)]);
 function backBtn(name){if(!PARENT[name])return '';const prev=navStack.length>1?hname(navStack[navStack.length-2]):PARENT[name];
  return `<button type="button" class="mback" data-back="${PARENT[name]}" aria-label="${esc(VTITLE[prev]||'Back')}">${ic.back}<span>${esc(VTITLE[prev]||'Back')}</span></button>`}
 /* the average colour of the cover, darkened enough for white text */
-function pageTint(t){tintFor(t).then(c=>{const [r,g,b]=rgbOf(c),k=Math.min(1,56/(.299*r+.587*g+.114*b+1));
- $('#pgbg').style.backgroundColor=`rgb(${[r,g,b].map(v=>Math.round(v*k)).join(' ')})`})}
+const dim=(c,max)=>{const [r,g,b]=rgbOf(c),k=Math.min(1,max/(.299*r+.587*g+.114*b+1));return `rgb(${[r,g,b].map(v=>Math.round(v*k)).join(' ')})`};
+let tinted=null;
+function pageTint(t){return tintFor(t).then(c=>{$('#pgbg').style.backgroundColor=dim(c,56)})}
 /* The dock folds when scrolling down and unfolds when scrolling up, at the top, on a new page or from its icon.
    Positions are clamped: the bounce at the end of a page on iOS is not a scroll up. */
 let dockY=0,dockHold=0;
@@ -1072,15 +1079,18 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  const key=name+'\u0001'+(name==='search'?'':rarg),changed=key!==lastKey;
  if(changed&&prev)scrollMemo.set(prev,{y:main.scrollTop,x:$$('#view .shelf').map(e=>e.scrollLeft)});
  const dir=trackNav(hash.slice(1)||'home');lastHash=hash;
- /* No tap just before: the system's back swipe, which already showed the page sliding in. Animating again would play it twice. */
- const back=changed&&dir==='back',still=changed&&!!prev&&performance.now()-lastTap>500;
- let src=null;const pname=hname(decodeURIComponent(prev.slice(1)));
- if(VT&&changed&&prev&&!still){if(DETAIL.has(name)){const c=cardFor(hash);src=c&&$('.cv',c)}else if(DETAIL.has(pname))src=$('#view .dh>.cv')}
+ const back=changed&&dir==='back',still=changed&&!!prev&&uaSlid,swipe=changed&&swiped;uaSlid=swiped=false;
+ /* the entrance is for a first visit: played again, it reads as a flash */
+ const again=visited.has(key);visited.add(key);
+ /* opening: from the tapped card to the cover of the page; closing: from that cover back to its card */
+ const opening=DETAIL.has(name)&&!back,closing=!opening&&DETAIL.has(hname(decodeURIComponent(prev.slice(1))));
+ let src=null;
+ if(VT&&changed&&prev&&!still){if(opening){const c=cardFor(hash);src=c&&$('.cv',c)}else if(closing)src=$('#view .dh>.cv')}
  const render=()=>{
-  if(changed)dockMin(false);
+  if(changed){dockMin(false);main.style.transform='';document.body.classList.toggle('bgcut',!!src||swipe||still)}
   const fn=V[name]||V.home,v=$('#view');let html=(V[name]?backBtn(name):'')+fn(rarg);
   if(back||still)html=html.replaceAll(' loading="lazy"',' decoding="sync"');
-  v.classList.toggle('still',back||still||!changed);v.classList.toggle('stag',changed&&!back&&!still);v.classList.remove('enter');
+  v.classList.toggle('still',back||still||!changed);v.classList.toggle('stag',changed&&!back&&!still&&!again);v.classList.remove('enter');
   v.innerHTML=html;lastKey=key;
   /* the search field stays in the page while typing: the back button and the title are moved above it */
   const vb=$('#vback'),vh=$('#vhead'),b=$('.mback',v),t=b?b.nextElementSibling:v.firstElementChild;
@@ -1089,22 +1099,24 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
   after();
   if(changed){const m=back&&scrollMemo.get(hash);main.style.scrollBehavior='auto';main.scrollTop=m?m.y:0;main.style.scrollBehavior='';
    if(m)$$('#view .shelf').forEach((e,i)=>{if(m.x[i]){e.scrollLeft=m.x[i];cfDraw(e)}});
-   if(!src&&!still){void v.offsetWidth;v.classList.add('enter')}}
-  if(src){const c=DETAIL.has(name)?null:cardFor(prev),d=DETAIL.has(name)?$('#view .dh>.cv'):c&&$('.cv',c);
-   src.style.viewTransitionName='';if(d&&inView(d)){if(c)c.classList.add('vt-hero');d.style.viewTransitionName='hero';render.dest=d}}};
+   if(!src&&!still&&!swipe&&!again){void v.offsetWidth;v.classList.add('enter')}}
+  if(src){const c=opening?null:cardFor(prev),d=opening?$('#view .dh>.cv'):c&&$('.cv',c),ok=d&&inView(d);
+   if(ok&&c)c.classList.add('vt-hero');fly(ok?d:null)}};
  const after=()=>{
  $$('[data-r]').forEach(a=>a.classList.toggle('on',a.dataset.r===(V[name]?name:'home')||(name==='album'&&a.dataset.r==='albums')||(name==='artist'&&a.dataset.r==='artists')||(name==='playlist'&&a.dataset.r==='playlists')||(a.dataset.r==='library'&&LIBV.has(name))));
- if(name==='album'&&shown.length)pageTint(shown[0]);
+ tinted=name==='album'&&shown.length?pageTint(shown[0]):null;
  if(name==='add')initAdd();
  if(name==='playlist'){const l=$('#view .list[data-pl]');if(l){const pid=l.dataset.pl;sortable(l,'.row',$('#main'),(f,t)=>dropPl(pid,f,t))}}
  if(name==='recap')$$('[data-count]').forEach(countUp);
  cfBind($('#view'));
  if(name==='home')loadDisc();
  if(name==='home'&&lib.length)tintFor(lib[lib.length-1]).then(c=>{const e=$('#hero');if(e)e.style.setProperty('--c',c)})};
- if(src){src.style.viewTransitionName='hero';render.dest=null;
-  try{document.startViewTransition(()=>{render();return back?settle():undefined}).finished.finally(()=>{const d=render.dest;if(d)d.style.viewTransitionName='';$$('#view .vt-hero').forEach(c=>c.classList.remove('vt-hero'))})}
-  catch(e){src.style.viewTransitionName='';render()}}
- else render()}
+ /* a page swiped away fades from where the finger left it, even without a cover to send back */
+ if(src||(VT&&swipe)){fly(src);
+  try{const t=flight=document.startViewTransition(()=>{render();return bgSettled(back?settle():null)});
+   t.finished.finally(()=>{if(flight===t)land()})}
+  catch(e){land();render();bgSettled()}}
+ else{render();bgSettled()}}
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.
    Each entry keeps its depth, and the generation of its root to spot entries left ahead by a tab change. */
@@ -1117,7 +1129,7 @@ function goRoot(h){if(rootTo!==null){rootTo=h;return}
 function goSearch(h){if(rootTo!==null)rootTo=h;
  else if(!location.hash.startsWith('#search'))location.hash=h;
  else if(location.hash!==h){history.replaceState(history.state,'',h);if(navStack.length)navStack[navStack.length-1]=h.slice(1);route()}}
-addEventListener('popstate',rootDone);
+addEventListener('popstate',e=>{uaSlid=!!e.hasUAVisualTransition||(IOS&&performance.now()-lastTap>500);rootDone()});
 addEventListener('hashchange',()=>{const st=history.state;
  if(!st||st.d==null){depth++;history.replaceState({d:depth,g:gen},'')}
  else{depth=st.d;if(depth>0&&st.g!==gen){goRoot(lastHash);return}}
@@ -1185,7 +1197,7 @@ function restore(force){const r=PD.resume;if(!r||!Array.isArray(r.q))return;if(!
  audio.addEventListener('loadedmetadata',restoreFn,{once:true});
  /* show the position before the audio has loaded */
  const d=t.duration||0,pp=d?Math.min(1000,(r.t||0)/d*1000):0;
- [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([a,b,c])=>{const e=$(a);e.value=pp;e.style.setProperty('--p',(pp/10)+'%');$(b).textContent=fmt(r.t||0);$(c).textContent=fmt(d)});
+ [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([a,b,c])=>{const e=$(a);e.value=pp;e.style.setProperty('--p',(pp/10)+'%');$(b).textContent=fmt(r.t||0);$(c).textContent=endT(c,d,r.t||0)});
  ui()}
 function playTrack(t){lastCT=null;xfCancel();if(restoring){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}counted=false;errRetry='';audio.src=srcOf(t);audio.play().catch(()=>{});ui();saveResume(true)}
 function playList(tr,id){if(!tr.length)return;setQueue(tr,id||tr[0].id);playTrack(cur())}
@@ -1234,7 +1246,7 @@ function wire(a){
  a.addEventListener('timeupdate',()=>{if(a!==audio)return;const d=audio.duration||(cur()&&cur().duration)||0,p=d?audio.currentTime/d*1000:0;
   if(!restoring){if(!counted&&cur()&&!audio.paused&&audio.currentTime>=Math.min(30,(d||60)*.5)){counted=true;bumpPlay(cur())}saveResume(false)}
   const ct=audio.currentTime;if(!audio.paused&&lastCT!=null){const dt=ct-lastCT;if(dt>0&&dt<2.5)addListen(dt)}lastCT=ct;
-  [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([s,x,y])=>{const e=$(s);if(!e.dragging){e.value=p;e.style.setProperty('--p',(p/10)+'%')}if(!e.dragging)$(x).textContent=fmt(audio.currentTime);$(y).textContent=fmt(d)});
+  [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([s,x,y])=>{const e=$(s);if(!e.dragging){e.value=p;e.style.setProperty('--p',(p/10)+'%')}if(!e.dragging){$(x).textContent=fmt(audio.currentTime);$(y).textContent=endT(y,d,audio.currentTime)}});
   if(xfade&&!xf&&!audio.paused&&!restoring&&repeat!==2&&audio.duration&&audio.duration>xfade*2+2){const rem=audio.duration-audio.currentTime;if(rem<=xfade+10)xfPrep();if(rem<=xfade)xfStart()}
   if(!xf&&!audio.paused&&!restoring&&audio.currentTime>5)preloadNext()})}
 wire(audio);
@@ -1279,7 +1291,7 @@ const durOf=()=>audio.duration||(cur()&&cur().duration)||0;
 function seekTo(t){xfCancel();if(restoring&&PD.resume)PD.resume.t=t;else audio.currentTime=t}
 /* The range input alone needs its thumb to be grabbed on iOS: follow the finger anywhere on the bar, seek on release. */
 function scrub(sel,tsel){const e=$(sel),box=e.parentNode;let on=false;
- const show=v=>{e.value=v;e.style.setProperty('--p',(v/10)+'%');$(tsel).textContent=fmt(v/1000*durOf())};
+ const show=v=>{e.value=v;e.style.setProperty('--p',(v/10)+'%');$(tsel).textContent=fmt(v/1000*durOf());if(sel==='#nseek')$('#ntd').textContent=endT('#ntd',durOf(),v/1000*durOf())};
  const at=x=>{const r=e.getBoundingClientRect();show(Math.max(0,Math.min(1,(x-r.left)/r.width))*1000)};
  box.addEventListener('pointerdown',ev=>{if(!cur()||!durOf()||!ev.isPrimary||ev.button>0)return;on=e.dragging=true;box.classList.add('scrub');try{box.setPointerCapture(ev.pointerId)}catch(er){}hap('soft');at(ev.clientX)});
  box.addEventListener('pointermove',ev=>{if(on&&ev.isPrimary)at(ev.clientX)});
@@ -1288,8 +1300,10 @@ function scrub(sel,tsel){const e=$(sel),box=e.parentNode;let on=false;
  /* keyboard */
  e.addEventListener('input',()=>{show(+e.value);seekTo(e.value/1000*durOf())})}
 scrub('#seek','#tc');scrub('#nseek','#ntc');
-$('#vol').addEventListener('input',e=>{vol=+e.target.value;if(!xf){try{audio.volume=vol}catch(er){}}e.target.style.setProperty('--p',(vol*100)+'%');store.set('vol',vol)});
-{try{audio.volume=vol}catch(e){}$('#vol').value=vol;$('#vol').style.setProperty('--p',(vol*100)+'%')}
+const VOLS=['#vol','#nvol'];
+function volUi(){VOLS.forEach(s=>{const e=$(s);e.value=vol;e.style.setProperty('--p',(vol*100)+'%')})}
+VOLS.forEach(s=>$(s).addEventListener('input',e=>{vol=+e.target.value;if(!xf){try{audio.volume=vol}catch(er){}}volUi();store.set('vol',vol)}));
+{try{audio.volume=vol}catch(e){}volUi()}
 
 
 const MQ_SPEED=28;/* px per second */
@@ -1319,9 +1333,6 @@ function applyTheme(col){const root=document.documentElement;lastTint=col||lastT
  if(sat<.2||h>=345||h<=12){root.style.removeProperty('--accent');root.style.removeProperty('--accent-hi')}
  else{root.style.setProperty('--accent-hi','color-mix(in srgb,var(--accent) 78%,#fff)');root.style.setProperty('--accent',`hsl(${h} ${Math.round(Math.min(90,Math.max(68,sat*100+25)))}% ${h>=45&&h<=200?42:57}%)`)}}
 
-function npBg(t){const bl=$$('#np .np-bg .bl');if(bl.length<2)return;const k=npBg.k=((npBg.k||0)+1)%2,on=bl[k],off=bl[1-k],h=hue((t.title||'')+(t.artist||''));
- on.style.backgroundImage=t.cover?`url("${t.cover.replace(/["\\]/g,'\\$&')}")`:`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;on.classList.add('on');off.classList.remove('on');
- paletteFor(t).then(p=>{if(npBg.id!==t.id)return;const n=$('#np');p.forEach((c,i)=>n.style.setProperty('--b'+(i+1),c))})}
 function npSwap(){['#ncv','.np-meta'].forEach(sel=>{const e=$(sel);if(!e)return;e.classList.remove('swap');void e.offsetWidth;e.classList.add('swap')})}
 function ui(){const t=cur(),pl=!audio.paused&&!!t;document.body.classList.toggle('is-playing',pl);
  const icon=pl?ic.pause:ic.play;$('#play').innerHTML=icon;$('#nplay').innerHTML=icon;
@@ -1330,15 +1341,23 @@ function ui(){const t=cur(),pl=!audio.paused&&!!t;document.body.classList.toggle
  mqSet('#pt',t?t.title:'Nothing playing');mqSet('#pa',t?t.artist:' ');
  ['#shuf','#nshuf'].forEach(s=>{$(s).classList.toggle('on',shuffle)});
  ['#rep','#nrep'].forEach(s=>{$(s).classList.toggle('on',repeat>0);$(s).innerHTML=repeat===2?ic.rep1:ic.rep});
- if(t){if($('#ncv').dataset.id!==t.id){$('#ncv').innerHTML=cv(t);$('#ncv').dataset.id=t.id}if(npBg.id!==t.id){const first=npBg.id==null;npBg.id=t.id;npBg(t);if(!first)npSwap()}mqSet('#nt',t.title);mqSet('#na',t.artist);
-  $('#nl').innerHTML=t.url?`<a href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">Source</a>`:'';
+ if(t){if($('#ncv').dataset.id!==t.id){$('#ncv').innerHTML=cv(t).replace(' loading="lazy"','');$('#ncv').dataset.id=t.id}if(npSwap.id!==t.id){const first=npSwap.id==null;npSwap.id=t.id;if(!first)npSwap()}mqSet('#nt',t.title);mqSet('#na',t.artist);
   $('#nfav').innerHTML=ic.heart;$('#nfav').classList.toggle('on',favs.has(t.id));
-  $('#nfav').style.color=favs.has(t.id)?'var(--accent)':'';$('#nfav svg').style.fill=favs.has(t.id)?'currentColor':'none';
-  tintFor(t).then(c=>{if(cur()===t){$('#np').style.setProperty('--tint',c);applyTheme(c)}})}
+  $('#nfav svg').style.fill=favs.has(t.id)?'currentColor':'none';
+  tintFor(t).then(c=>{if(cur()===t){$('#np').style.setProperty('--npc',dim(c,88));applyTheme(c)}})}
  $$('.row').forEach(r=>r.classList.toggle('playing',!!t&&r.dataset.id===t.id));
  renderQueue();mediaSession()}
-function renderQueue(){const q=$('#qpanel');if(!queue.length){q.innerHTML='<h3>Queue</h3><p class="note" style="padding:0 10px">Nothing here yet.</p>';return}
- q.innerHTML='<h3>Queue</h3>'+queue.map((t,i)=>`<div class="qi${i===qi?' cur':''}" data-qi="${i}" role="button" tabindex="0">${cv(t)}<div class="qt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span></div>`).join('')}
+/* where the queue comes from: a playlist, the whole library, or the album or artist most of it belongs to */
+function queueFrom(){const n=base.length;if(!n)return '';const ids=new Set(base.map(t=>t.id));
+ const p=playlists.find(p=>p.tracks&&p.tracks.length===n&&p.tracks.every(id=>ids.has(id)));if(p)return p.name;
+ if(n>1&&n===lib.length)return 'your library';
+ for(const [key,name] of [[albumKey,t=>t.album||t.title],[t=>t.artist||'',t=>t.artist]]){const m=new Map();base.forEach(t=>m.set(key(t),(m.get(key(t))||0)+1));
+  const t=base.find(t=>m.get(key(t))>n/2);if(t)return name(t)||''}
+ return ''}
+/* only what comes next: the current song is in the header, and Previous goes back */
+function renderQueue(){const q=$('#qpanel'),from=queueFrom();$('#qfrom').textContent=from?'From '+from:'';
+ if(qi+1>=queue.length){q.innerHTML=`<p class="note" style="margin:0">${queue.length?repeat===1?'The queue starts again after this song.':'This is the last song.':'Nothing here yet.'}</p>`;return}
+ q.innerHTML=queue.slice(qi+1).map((t,i)=>`<div class="qi" data-qi="${qi+1+i}" role="button" tabindex="0">${cv(t)}<div class="qt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span></div>`).join('')}
 function dropQueue(from,to){const c=cur(),[m]=queue.splice(from,1);queue.splice(to,0,m);qi=c?queue.indexOf(c):qi;if(!shuffle)base=queue.slice();renderQueue();saveResume(true)}
 function mediaSession(){if(!('mediaSession'in navigator))return;const t=cur();if(!t)return;
  try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:t.album||'',artwork:t.cover?[{src:new URL(t.cover,location.href).href,sizes:'512x512'}]:[]});
@@ -1349,31 +1368,57 @@ function mediaSession(){if(!('mediaSession'in navigator))return;const t=cur();if
 const bind=(id,fn)=>$(id).addEventListener('click',fn);
 $('#shuf').innerHTML=ic.shuf;$('#nshuf').innerHTML=ic.shuf;$('#prev').innerHTML=$('#nprev').innerHTML=ic.rw;$('#next').innerHTML=$('#nnext').innerHTML=ic.ff;
 $('#xfbtn').innerHTML=ic.xf;$('#np-xf').innerHTML=ic.xf;if(!VOLOK){$('#xfbtn').style.display='none';$('#np-xf').style.display='none'}
-$('#qbtn').innerHTML=ic.queue;$('#np-q').innerHTML=ic.queue;$('#vic').innerHTML=ic.vol;$('#close-np').innerHTML=ic.down;$('#nfav').innerHTML=ic.heart;$('#nmore').innerHTML=ic.more;
+$('#qbtn').innerHTML=ic.queue;$('#np-q').innerHTML=ic.ql;$('#vic').innerHTML=$('#nvh').innerHTML=ic.vol;$('#nvl').innerHTML=ic.volL;$('#np-air').innerHTML=ic.air;
+/* iOS keeps the volume to its own buttons: a slider would do nothing there */
+$('#nvolr').hidden=!VOLOK;if(!VOLOK)$('#nvolr').style.display='none';
+/* the system's list of speakers, Safari only */
+if(typeof audio.webkitShowPlaybackTargetPicker==='function')$('#np-air').onclick=()=>audio.webkitShowPlaybackTargetPicker();else $('#np-air').style.display='none';
+$('#nfav').innerHTML=ic.heart;$('#nmore').innerHTML=ic.more;
 ['#play','#nplay'].forEach(s=>bind(s,toggle));['#prev','#nprev'].forEach(s=>bind(s,prev));['#next','#nnext'].forEach(s=>bind(s,()=>next(false)));
 ['#shuf','#nshuf'].forEach(s=>bind(s,()=>setShuffle(!shuffle)));['#rep','#nrep'].forEach(s=>bind(s,()=>{repeat=(repeat+1)%3;ui()}));
 bind('#nfav',()=>{if(cur())toggleFav(cur().id)});
 ['#xfbtn','#np-xf'].forEach(sel=>bind(sel,()=>xfMenu($(sel))));xfUi();
 bind('#nmore',()=>{if(cur())openMenu(cur().id,$('#nmore').getBoundingClientRect(),{})});
-const np=$('#np');
+const np=$('#np'),nfly=$('#nfly'),shade=$('#npshade');
 
-function npSet(open,q){if(open)np.classList.toggle('q',!!q);
- const mini=$('#pcv .cv'),big=$('#ncv .cv'),from=open?mini:big,to=open?big:mini;
- if(!VT||!from||!to||np.classList.contains('open')===open||(open&&q)){np.classList.toggle('open',open);return}
- from.style.viewTransitionName='npcv';np.classList.add('vt');
- try{document.startViewTransition(()=>{from.style.viewTransitionName='';np.classList.toggle('open',open);to.style.viewTransitionName='npcv'})
-   .finished.finally(()=>{to.style.viewTransitionName='';np.classList.remove('vt')})}
- catch(e){from.style.viewTransitionName='';np.classList.remove('vt');np.classList.toggle('open',open)}}
-function openNp(q,drag){if(!cur())return;if(drag){np.classList.add('open');np.classList.toggle('q',!!q)}else npSet(true,q);$('#close-np').focus()}
+/* The sheet has one position, p: 0 is the mini player, 1 the full screen. The sheet slides, the cover travels between
+   its small and large places, the page darkens. All three are linear in p, so a finger can hold the sheet anywhere,
+   and the same easing on three transform or opacity animations keeps them together without any work per frame. */
+const NP={p:0,h:1,x:0,y:0,k:1,cover:false,anims:[],flip:[]};
+function npStill(){NP.flip.forEach(a=>a.cancel());NP.flip=[]}
+const npPose=p=>[[np,{transform:`translateY(${(1-p)*NP.h}px)`}],[nfly,{transform:NP.cover?`translate(${(1-p)*NP.x}px,${(1-p)*NP.y}px) scale(${NP.k+(1-NP.k)*p})`:'none'}],[shade,{opacity:String(p*.6)}]];
+function npDraw(p){NP.p=p=Math.max(0,Math.min(1,p));npPose(p).forEach(([e,st])=>Object.assign(e.style,st))}
+/* stop where the sheet is now, and measure both covers */
+function npGrab(){npStill();if(NP.anims.length){NP.p=Math.max(0,Math.min(1,1-new DOMMatrix(getComputedStyle(np).transform).m42/NP.h));NP.anims.forEach(a=>a.cancel());NP.anims=[]}
+ np.classList.add('moving');shade.classList.add('on');np.style.transform=nfly.style.transform='none';
+ const a=$('#pcv .cv'),b=$('#ncv .cv'),A=a&&a.getBoundingClientRect(),B=b&&b.getBoundingClientRect();NP.h=np.offsetHeight||1;
+ NP.cover=!!(A&&B&&A.width&&B.width);np.classList.toggle('cover',NP.cover);
+ if(NP.cover){NP.k=A.width/B.width;NP.x=A.left+A.width/2-B.left-B.width/2;NP.y=A.top+A.height/2-B.top-B.height/2-NP.h}
+ npDraw(NP.p);return NP.p}
+function npRest(p){NP.anims.forEach(a=>a.cancel());NP.anims=[];NP.p=p;np.classList.remove('moving','cover');shade.classList.remove('on');[np,nfly].forEach(e=>e.style.transform='');shade.style.opacity=p?'.6':''}
+function npGlide(to){const from=npGrab();np.classList.toggle('open',!!to);
+ if(from===to||matchMedia('(prefers-reduced-motion:reduce)').matches){npRest(to);return}
+ const end=npPose(to),duration=(to?440:380)*(.55+.45*Math.abs(to-from));
+ NP.anims=npPose(from).map(([e,st],i)=>e.animate([st,end[i][1]],{duration,easing:'cubic-bezier(.32,.72,0,1)',fill:'both'}));
+ NP.anims[0].onfinish=()=>npRest(to)}
+/* the cover and the title travel between the two layouts, the rest fades in */
+function npQueue(on){if(np.classList.contains('q')===on)return;const move=[$('#ncv .cv'),$('.np-meta')].filter(Boolean),was=move.map(e=>e.getBoundingClientRect());
+ npStill();np.classList.toggle('q',on);$('#np-q').classList.toggle('on',on);if(on)$('#qpanel').scrollTop=0;
+ if(!np.classList.contains('open')||np.classList.contains('moving')||!MQ.matches||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const opt={duration:380,easing:'cubic-bezier(.32,.72,0,1)'};
+ NP.flip=[[nfly,0],[move[1],1]].map(([e,i])=>{const a=was[i],b=move[i].getBoundingClientRect(),k=i?1:a.width/b.width;
+  const x=i?a.left-b.left:a.left+a.width/2-b.left-b.width/2,y=i?a.top-b.top:a.top+a.height/2-b.top-b.height/2;
+  return e.animate([{transform:`translate(${x}px,${y}px) scale(${k})`},{transform:'none'}],opt)});
+ if(on)NP.flip.push($('.npq').animate([{opacity:0,transform:'translateY(28px)'},{opacity:1,transform:'none'}],opt))}
+function npSet(open,q){if(np.classList.contains('open')===!!open)return;if(open)npQueue(!!q);npGlide(open?1:0);$(open?'#close-np':'#open-np').focus({preventScroll:true})}
+function openNp(q){if(cur())npSet(true,q)}
 
-new MutationObserver(()=>{const o=np.classList.contains('open'),d=np.classList.contains('drag');document.body.classList.toggle('np-on',o&&!d);document.body.classList.toggle('np-drag',d)}).observe(np,{attributes:true,attributeFilter:['class']});
-const npp=v=>document.body.style.setProperty('--npp',Math.max(0,Math.min(1,v)).toFixed(3));
 bind('#open-np',()=>openNp());
 $('#open-np').addEventListener('keydown',e=>{if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openNp()}});
 ['#pa','#na'].forEach(s=>{const el=$(s);
  const go=e=>{e.stopPropagation();if(!cur())return;openMenu(cur().id,el.getBoundingClientRect(),{nav:true})};
  el.addEventListener('click',go);
- el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(e)}})});bind('#qbtn',()=>openNp(true));bind('#np-q',()=>np.classList.toggle('q'));bind('#close-np',()=>{npSet(false);$('#open-np').focus()});
+ el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(e)}})});bind('#qbtn',()=>openNp(true));bind('#np-q',()=>npQueue(!np.classList.contains('q')));bind('#close-np',()=>npSet(false));
 $('#qpanel').addEventListener('click',e=>{if(e.target.closest('[data-grip]'))return;const b=e.target.closest('[data-qi]');if(b){qi=+b.dataset.qi;playTrack(cur())}});
 $('#qpanel').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-qi]')){e.preventDefault();e.target.click()}});
 
@@ -1399,7 +1444,7 @@ function sortable(root,itemSel,scroller,onDrop){
   const up=()=>finish(false),cn=()=>finish(true);
   gr.addEventListener('pointermove',move);gr.addEventListener('pointerup',up);gr.addEventListener('pointercancel',cn);gr.addEventListener('lostpointercapture',cn);
   layout();raf=requestAnimationFrame(tick)})}
-sortable($('#qpanel'),'.qi',$('#qpanel'),dropQueue);
+sortable($('#qpanel'),'.qi',$('#qpanel'),(f,t)=>dropQueue(f+qi+1,t+qi+1));
 
 
 function modal(o){return new Promise(resolve=>{
@@ -1506,6 +1551,7 @@ function openMenu(tid,rect,ctx){const t=byId.get(tid);if(!t)return;closeMenu();c
  const it=ctx.nav?[['album','Go to album',ic.disc],['artist','Go to artist',ic.user]]:[['pl','Add to a playlist…',ic.list],['next','Play next',ic.next],['last','Play last',ic.queue],
   ['fav',favs.has(t.id)?'Remove from favourites':'Add to favourites',ic.heart],['artist','Go to artist',ic.user],['album','Go to album',ic.disc]];
  if(ctx.pl)it.push(['unpl','Remove from this playlist',ic.minus]);
+ if(!ctx.nav&&t.url)it.push(['src','Open on YouTube',ic.next]);
  if(!ctx.nav)it.push(['sep'],['edit','Edit info…',ic.edit],['del','Delete from the board…',ic.trash,'danger']);
  const w=document.createElement('div');w.className='menuw';
  w.innerHTML=`<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${esc(t.title)}"><div class="mh">${cv(t,'sm')}<div><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div></div>${it.map(x=>x[0]==='sep'?'<div class="sep" role="separator"></div>':`<button type="button" role="menuitem" class="${x[3]||''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}</span></button>`).join('')}</div>`;
@@ -1536,8 +1582,9 @@ async function menuAction(a,t,ctx){
  if(a==='next')return playNext(t);
  if(a==='last')return playLast(t);
  if(a==='fav')return toggleFav(t.id);
- if(a==='artist'){np.classList.remove('open');location.hash='#artist/'+encodeURIComponent(t.artist||'Unknown artist');return}
- if(a==='album'){np.classList.remove('open');location.hash='#album/'+encodeURIComponent(albumKey(t));return}
+ if(a==='src'){window.open(t.url,'_blank','noopener');return}
+ if(a==='artist'){npSet(false);location.hash='#artist/'+encodeURIComponent(t.artist||'Unknown artist');return}
+ if(a==='album'){npSet(false);location.hash='#album/'+encodeURIComponent(albumKey(t));return}
  if(a==='unpl')return adminDo(async()=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'remove',id:ctx.pl,track:t.id})});await loadLib();rerender();toast('Removed from the playlist')});
  if(a==='edit')return editTrack(t);
  if(a==='del')return confirmDelete(t)}
@@ -1676,7 +1723,7 @@ document.addEventListener('keydown',e=>{const tg=e.target.tagName;
  if(e.key===' '&&tg!=='BUTTON'){e.preventDefault();toggle()}
  else if(e.key==='ArrowRight'&&e.shiftKey)next(false);else if(e.key==='ArrowLeft'&&e.shiftKey)prev();
  else if(e.key==='ArrowRight'&&tg!=='INPUT'){audio.currentTime+=5}else if(e.key==='ArrowLeft'&&tg!=='INPUT'){audio.currentTime-=5}
- else if(e.key==='Escape')np.classList.remove('open')});
+ else if(e.key==='Escape')npSet(false)});
 /* long press opens the track menu: iOS never fires contextmenu, Android does */
 (()=>{let t=0,x=0,y=0,held=false;const stop=()=>{clearTimeout(t);t=0},root=$('#view');
  root.addEventListener('touchstart',e=>{stop();held=false;const c=e.target.closest('.row,.card.trk');if(!c||e.touches.length!==1||e.target.closest('[data-grip],.fav,.more'))return;
@@ -1686,7 +1733,7 @@ document.addEventListener('keydown',e=>{const tg=e.target.tagName;
  root.addEventListener('touchend',e=>{stop();if(held){held=false;e.preventDefault()}});
  root.addEventListener('touchcancel',()=>{stop();held=false})})();
 (()=>{const root=$('#view'),EDGE=28,GO=76;let g=null;
- /* the first pixels from the left edge belong to the system's back swipe */
+ /* the first pixels from the left edge belong to the back swipe */
  root.addEventListener('touchstart',e=>{if(g){finish(false)}const row=e.target.closest('.row');if(!row||e.touches.length!==1||e.touches[0].clientX<EDGE||e.target.closest('[data-grip]'))return;
   g={row,x:e.touches[0].clientX,y:e.touches[0].clientY,on:false,dx:0,go:false,t:Date.now()}},{passive:true});
  root.addEventListener('touchmove',e=>{if(!g)return;const dx=e.touches[0].clientX-g.x,dy=e.touches[0].clientY-g.y;
@@ -1705,6 +1752,35 @@ document.addEventListener('keydown',e=>{const tg=e.target.tagName;
   else setTimeout(()=>{toggleFav(t.id);toast(favs.has(t.id)?'Added to favourites':'Removed from favourites')},200)}
  root.addEventListener('touchend',e=>{if(g&&g.on)e.preventDefault();finish(true)});
  root.addEventListener('touchcancel',()=>finish(false))})();
+/* Swipe right to go back: from the left edge, or from anywhere that does not already use a sideways swipe.
+   The page follows the finger, then the back button does the rest, so both play the same animation. */
+(()=>{const root=$('#main'),EDGE=28,GO=80;let g=null;
+ const sideways=e=>{if(e.closest('.row,[data-grip],input,textarea'))return true;
+  for(let n=e;n&&n!==root;n=n.parentElement)if(n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX))return true;
+  return false};
+ const rest=()=>{const from=root.style.transform;root.style.transform='';if(from&&!matchMedia('(prefers-reduced-motion:reduce)').matches)root.animate([{transform:from},{transform:'none'}],{duration:240,easing:'cubic-bezier(.2,.8,.2,1)'})};
+ const drop=()=>{const on=g&&g.mode==='x';g=null;if(on)rest()};
+ root.addEventListener('touchstart',e=>{drop();const t=e.touches[0],edge=t.clientX<EDGE;
+  if(e.touches.length!==1||menuEl||!$('#vback .mback')||(!edge&&sideways(e.target)))return;
+  /* Only refusing the touch keeps iOS from starting its own back swipe. Taps and scrolling are then handled below. */
+  const own=IOS&&edge&&e.cancelable&&!e.target.closest('input,textarea');if(own)e.preventDefault();
+  g={x:t.clientX,y:t.clientY,top:root.scrollTop,t:Date.now(),mode:'',dx:0,own,armed:false}},{passive:false});
+ root.addEventListener('touchmove',e=>{if(!g)return;if(e.touches.length!==1){drop();return}
+  const dx=e.touches[0].clientX-g.x,dy=e.touches[0].clientY-g.y;
+  if(!g.mode){if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
+   g.mode=!menuEl&&dx>0&&dx>Math.abs(dy)*1.2?'x':'y';if(g.mode==='y'&&!g.own){g=null;return}
+   if(g.mode==='x')g.x+=10}
+  if(g.mode==='y'){root.scrollTo({top:g.top-dy,behavior:'instant'});return}
+  e.preventDefault();g.dx=Math.max(0,e.touches[0].clientX-g.x);root.style.transform=`translateX(${g.dx}px)`;
+  const a=g.dx>GO;if(a!==g.armed){g.armed=a;if(a)hap('soft')}},{passive:false});
+ root.addEventListener('touchend',e=>{if(!g)return;const {mode,dx,own,t}=g;g=null;
+  if(!mode){if(own&&!e.defaultPrevented)e.target.click();return}
+  if(mode!=='x')return;e.preventDefault();
+  const b=$('#vback .mback');if(!b||!(dx>GO||(dx>24&&dx/(Date.now()-t)>.4))){rest();return}
+  swiped=true;b.click();
+  /* the history did not move: put the page back */
+  setTimeout(()=>{if(swiped){swiped=false;rest()}},900)});
+ root.addEventListener('touchcancel',drop)})();
 /* tapping the current tab scrolls back to the top */
 $('#tabbar').addEventListener('click',e=>{const a=e.target.closest('a');
  if(a&&a.dataset.r!=='search'&&document.body.classList.contains('dock-min')){e.preventDefault();dockY=$('#main').scrollTop;dockMin(false);return}
@@ -1728,11 +1804,11 @@ $('#q').addEventListener('input',onSearch);$('#q2').addEventListener('input',onS
   const q=e.target.closest('.qpanel');if(e.target.closest('.prog,input[type=range],[data-grip]')||(q&&q.scrollTop>0))return;
   g={x:T(e).clientX,y:T(e).clientY,t:Date.now(),mode:'',dy:0,dx:0,cover:!!e.target.closest('#ncv')&&!np.classList.contains('q')}},{passive:true});
  np.addEventListener('touchmove',e=>{if(!g)return;const dx=T(e).clientX-g.x,dy=T(e).clientY-g.y;
-  if(!g.mode){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;g.mode=(dy>0&&Math.abs(dy)>Math.abs(dx)*1.2)?'v':'x';if(g.mode==='v')np.classList.add('drag')}
+  if(!g.mode){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;g.mode=(dy>0&&Math.abs(dy)>Math.abs(dx)*1.2)?'v':'x';if(g.mode==='v'){g.p0=npGrab();g.y0=dy}}
   if(g.mode==='x'&&g.cover){e.preventDefault();g.dx=dx;const ok=dx<0?canNext():canPrev(),k=ok?1:.28,x=dx*k;
    nc.classList.add('swipe');nc.style.transform=`translateX(${x}px) rotateY(${x/16}deg) scale(${1-Math.min(.12,Math.abs(x)/1800)})`;nc.style.opacity=String(Math.max(.4,1-Math.abs(x)/500));
    const a=Math.abs(dx)>70&&ok;if(a!==g.armed){g.armed=a;if(a)hap('soft')}return}
-  if(g.mode!=='v')return;e.preventDefault();g.dy=Math.max(0,dy);np.style.transform=`translateY(${g.dy}px)`;npp(1-g.dy/innerHeight)},{passive:false});
+  if(g.mode!=='v')return;e.preventDefault();g.dy=Math.max(0,dy);npDraw(g.p0-(dy-g.y0)/NP.h)},{passive:false});
  const endNp=()=>{if(!g)return;const m=g.mode,dy=g.dy,dx=g.dx,cover=g.cover,el=Math.max(1,Date.now()-g.t),v=dy/el;g=null;
   if(m==='x'&&cover){const left=dx<0,go=(Math.abs(dx)>70||(Math.abs(dx)>30&&Math.abs(dx)/el>.5))&&(left?canNext():canPrev());
    nc.classList.remove('swipe');nc.classList.add('snap');
@@ -1742,20 +1818,19 @@ $('#q').addEventListener('input',onSearch);$('#q2').addEventListener('input',onS
     nc.classList.remove('snap');nc.style.transform=`translateX(${left?1:-1}${Math.round(innerWidth*.5)}px) rotateY(${left?25:-25}deg) scale(.85)`;
     requestAnimationFrame(()=>requestAnimationFrame(()=>{nc.classList.add('snap');nc.style.transform='';nc.style.opacity='';setTimeout(()=>nc.classList.remove('snap'),340)}))},200);return}
   if(m!=='v')return;
-  np.classList.remove('drag');np.style.transform='';
-  if(dy>110||(dy>40&&v>.6)){hap();np.classList.remove('open');try{$('#open-np').focus({preventScroll:true})}catch(e){}}};
+  if(dy>110||(dy>40&&v>.6)){hap();npSet(false)}else npGlide(1)};
  np.addEventListener('touchend',endNp);np.addEventListener('touchcancel',endNp);
  const pl=$('#player'),info=$('#open-np');let s=null,lastSwipe=0;
  const canNext=()=>qi+1<queue.length||(repeat===1&&queue.length>0),canPrev=()=>qi>0;
  pl.addEventListener('touchstart',e=>{if(e.touches.length!==1||!cur()||e.target.closest('.prog,input[type=range]'))return;s={x:T(e).clientX,y:T(e).clientY,t:Date.now(),mode:'',dx:0}},{passive:true});
  pl.addEventListener('touchmove',e=>{if(!s)return;const dx=T(e).clientX-s.x,dy=T(e).clientY-s.y;
-  if(!s.mode){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;s.mode=Math.abs(dx)>Math.abs(dy)*1.2?'h':(dy<0?'u':'y');if(s.mode==='u'&&!np.classList.contains('open'))np.classList.add('drag','peek')}
-  if(s.mode==='u'){e.preventDefault();s.dy=Math.min(0,dy);np.style.transform=`translateY(${Math.max(0,np.offsetHeight+s.dy)}px)`;npp(-s.dy/innerHeight);const a=-s.dy>90;if(a!==s.armed){s.armed=a;if(a)hap('soft')}return}
+  if(!s.mode){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;s.mode=Math.abs(dx)>Math.abs(dy)*1.2?'h':(dy<0?'u':'y');if(s.mode==='u'){if(np.classList.contains('open')){s=null;return}npQueue(false);s.p0=npGrab();s.y0=dy}}
+  if(s.mode==='u'){e.preventDefault();s.dy=Math.min(0,dy);npDraw(s.p0-(dy-s.y0)/NP.h);const a=-s.dy>90;if(a!==s.armed){s.armed=a;if(a)hap('soft')}return}
   if(s.mode!=='h')return;e.preventDefault();s.dx=dx;{const a=Math.abs(dx)>64&&(dx<0?canNext():canPrev());if(a!==s.armed){s.armed=a;if(a)hap('soft')}}
   const ok=dx<0?canNext():canPrev(),k=ok?1:.25;info.classList.remove('sw');info.style.transform=`translateX(${dx*k}px)`;info.style.opacity=String(Math.max(.35,1-Math.abs(dx*k)/260))},{passive:false});
  const endPl=()=>{if(!s)return;const m=s.mode,dx=s.dx,dyy=s.dy||0,v=Math.abs(dx)/Math.max(1,Date.now()-s.t),vy=-dyy/Math.max(1,Date.now()-s.t);s=null;
-  if(m==='u'){lastSwipe=Date.now();np.classList.remove('drag');np.style.transform='';const go=-dyy>90||(-dyy>30&&vy>.5);
-   if(go){np.classList.remove('peek');openNp(false,true);hap()}else setTimeout(()=>np.classList.remove('peek'),420);return}
+  if(m==='u'){lastSwipe=Date.now();const go=-dyy>90||(-dyy>30&&vy>.5);
+   if(go){openNp();hap()}else npGlide(0);return}
   if(m!=='h')return;lastSwipe=Date.now();hap();
   const left=dx<0,go=(Math.abs(dx)>64||(Math.abs(dx)>28&&v>.5))&&(left?canNext():canPrev());
   info.classList.add('sw');
@@ -1765,19 +1840,6 @@ $('#q').addEventListener('input',onSearch);$('#q2').addEventListener('input',onS
    info.classList.remove('sw');info.style.transform=`translateX(${left?60:-60}px)`;
    requestAnimationFrame(()=>requestAnimationFrame(()=>{info.classList.add('sw');info.style.transform='';info.style.opacity=''}))},150)};
  pl.addEventListener('touchend',endPl);pl.addEventListener('touchcancel',endPl);
- if(!matchMedia('(prefers-reduced-motion:reduce)').matches){
-  const tilt=(px,py)=>{const r=nc.getBoundingClientRect(),x=Math.max(0,Math.min(1,(px-r.left)/r.width)),y=Math.max(0,Math.min(1,(py-r.top)/r.height));
-   nc.style.setProperty('--ry',((x-.5)*24).toFixed(1)+'deg');nc.style.setProperty('--rx',((.5-y)*24).toFixed(1)+'deg');
-   nc.style.setProperty('--gx',(x*100).toFixed(0)+'%');nc.style.setProperty('--gy',(y*100).toFixed(0)+'%');nc.style.setProperty('--go','.9')};
-  const rest=()=>{nc.classList.remove('tilt');['--rx','--ry','--go'].forEach(k=>nc.style.removeProperty(k))};
-  const on=e=>{if(e.pointerType==='touch'||nc.classList.contains('swipe')||nc.classList.contains('snap'))return;if(np.classList.contains('drag'))return rest();nc.classList.add('tilt');tilt(e.clientX,e.clientY)};
-  nc.addEventListener('pointerdown',on);nc.addEventListener('pointermove',on);
-  ['pointerleave','pointerup','pointercancel'].forEach(n=>nc.addEventListener(n,rest));
-  if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission!=='function'&&matchMedia('(pointer:coarse)').matches)
-   addEventListener('deviceorientation',e=>{if(e.gamma==null||!np.classList.contains('open')||nc.classList.contains('tilt'))return;
-    const gx=Math.max(-1,Math.min(1,e.gamma/28)),gy=Math.max(-1,Math.min(1,((e.beta||0)-50)/28));
-    nc.style.setProperty('--ry',(gx*11).toFixed(1)+'deg');nc.style.setProperty('--rx',(-gy*11).toFixed(1)+'deg');
-    nc.style.setProperty('--gx',(50+gx*40)+'%');nc.style.setProperty('--gy',(35-gy*30)+'%');nc.style.setProperty('--go','.7')})}
  /* a swipe must not open the full-screen player or the artist menu */
  pl.addEventListener('click',e=>{if(Date.now()-lastSwipe<400){e.stopPropagation();e.preventDefault()}},true);
 })();
@@ -1803,7 +1865,10 @@ addEventListener('resize',()=>$$('.shelf.cf').forEach(cfDraw),{passive:true});
 CF.addEventListener&&CF.addEventListener('change',()=>$$('.shelf.cf').forEach(cfDraw));
 
 
-function watchImg(i){if(i.classList.contains('ok'))return;if(i.complete&&i.naturalWidth)i.classList.add('ok');else i.addEventListener('load',()=>i.classList.add('ok'),{once:true})}
+function keepImg(i){i.classList.add('ok');const k=i.getAttribute('src');kept.delete(k);kept.set(k,i);if(kept.size>KEPT_MAX)kept.delete(kept.keys().next().value)}
+function watchImg(i){if(i.classList.contains('known')){const k=kept.get(i.getAttribute('src'));
+  if(k&&k!==i&&!k.isConnected){k.className='ok known';k.loading='eager';i.replaceWith(k);keepImg(k)}return}
+ if(i.classList.contains('ok'))return;if(i.complete&&i.naturalWidth)keepImg(i);else i.addEventListener('load',()=>keepImg(i),{once:true})}
 new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(n=>{if(n.nodeType!==1)return;if(n.matches&&n.matches('.cv img'))watchImg(n);if(n.querySelectorAll)n.querySelectorAll('.cv img').forEach(watchImg)}))).observe(document.body,{childList:true,subtree:true});
 
 bind('#me',()=>openMeMenu($('#me')));bind('#me2',()=>openMeMenu($('#me2')));

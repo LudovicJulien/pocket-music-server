@@ -15,13 +15,14 @@ The service uses only the Python standard library. yt-dlp, Node and ffmpeg are t
 ## What it does
 
 - **Add music** from the Add page: search YouTube (with suggestions while you type) or paste a link. Downloads go through a queue, one at a time, with a 60-second pause between two downloads and at most 5 waiting, so YouTube does not flag the board.
-- **Clean metadata.** Artist names are taken from YouTube's artist field, then from "Artist - Title" in the video title, then from the channel, with record labels filtered out. When YouTube does not know the album, the board asks Deezer for the album and its cover.
+- **Clean metadata.** Artist names are taken from YouTube's artist field, then from the channel when the video title names it too, then from "Artist - Title" in the title, then from the channel alone, with record labels filtered out. When YouTube does not know the album, the board asks Deezer for the album and its cover.
 - **Edit a track.** Title, artist and album can be corrected from the track menu, by hand or with a Deezer lookup that also offers the cover.
 - **Artist photos** come from the artist's official YouTube channel (800 px), or from Deezer. A photo uploaded by hand is never replaced.
+- **Square covers.** When Deezer has no cover, the board crops the YouTube thumbnail to a square and removes its black bars, so the phone's lock screen shows it full size.
 - **Equal volume.** With ffmpeg installed, the board measures each track (EBU R128) and re-encodes those more than 1.5 dB away from -14 LUFS. The gain goes into the file rather than through Web Audio, because on iPhone Web Audio playback can stop when the screen locks. It takes about 2 minutes per track on the board, in the background.
-- **Playback.** A queue you can reorder by dragging, shuffle, repeat, and lock-screen controls. The next track is downloaded while the current one plays. Crossfade (2 to 12 seconds) is available except on iPhone, where iOS does not let a page set the volume.
+- **Playback.** A queue you can reorder by dragging, shuffle, repeat, and lock-screen controls. The next track is downloaded while the current one plays. Crossfade (2 to 12 seconds) is available except on iPhone, where iOS does not let a page set the volume. In Safari, an AirPlay button picks the speaker.
 - **Playlists** with their own image, either a preset or a photo from the phone. Drag tracks to reorder them.
-- **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks.
+- **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks. To go back, swipe right from the left edge, or from any part of a page that has no track or scrolling shelf under the finger.
 - **Profiles.** Up to 12 listeners. Each has their own favourites, play counts, resume position and yearly recap, stored on the board and synced across devices.
 - **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
 - **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
@@ -51,7 +52,7 @@ The installer:
 
 Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing `site/index.html`: nginx serves a pre-compressed copy of the page that the installer regenerates.
 
-`sudo apt install ffmpeg` adds cover thumbnails and equal volume.
+`sudo apt install ffmpeg` adds square covers, thumbnails and equal volume.
 
 ## Configuration
 
@@ -132,7 +133,7 @@ server/beaglemusic/
     discover.py   "For you" suggestions
     metadata.py   artist and title cleanup, Deezer lookups
   system/         the board and background jobs
-    media.py      thumbnails and loudness normalisation with ffmpeg
+    media.py      square covers, thumbnails and loudness normalisation with ffmpeg
     health.py     the board status panel
     backups.py    daily backups and recovery
 site/index.html the whole web app (HTML, CSS and JavaScript in one file)
@@ -148,7 +149,7 @@ python3 -m unittest discover -s tests
 ruff check . && ruff format --check .
 ```
 
-`tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers metadata cleanup, loudness gain, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
+`tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers metadata cleanup, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
 
 ## Troubleshooting
 

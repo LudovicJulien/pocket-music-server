@@ -34,6 +34,27 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(metadata.pick_artist({"title": "Delilah", "channel": "Fred again.. - Topic"}), "Fred again..")
         self.assertEqual(metadata.pick_artist({}), metadata.UNKNOWN_ARTIST)
 
+    def test_a_channel_named_in_the_title_is_the_artist(self):
+        title = "Sounds Of Morocco - I.U.B- Agadir Sunset (Original Mix) #arabic #arabichousemusic"
+        self.assertEqual(metadata.pick_artist({"title": title, "channel": "DJ Iub"}), "DJ Iub")
+        self.assertEqual(metadata.clean_title(title, "DJ Iub"), "Agadir Sunset (Original Mix)")
+        self.assertEqual(metadata.pick_artist({"title": "Dreams - Prospa", "channel": "Prospa"}), "Prospa")
+        self.assertEqual(metadata.clean_title("Dreams - Prospa", "Prospa"), "Dreams")
+        self.assertEqual(metadata.pick_artist({"title": "Lynda - Merci", "channel": "LYNDA"}), "Lynda")
+        self.assertEqual(metadata.clean_title("Limoncello | Casa Italiana — Deep House", "Casa Italiana"), "Limoncello")
+        self.assertEqual(metadata.clean_title("Prospa | Live at X | 2025", "Prospa"), "Live at X | 2025")
+        # promotion channels and labels are not artists
+        self.assertEqual(metadata.pick_artist({"title": "Prospa - Dreams", "channel": "Selected"}), "Prospa")
+        self.assertEqual(
+            metadata.pick_artist({"title": "Prospa - Dreams - Circoloco Records", "channel": "Circoloco Records"}),
+            "Prospa",
+        )
+
+    def test_hyphens_and_numbers_in_titles_are_kept(self):
+        self.assertEqual(metadata.clean_title("Jay-Z - 99 Problems", "Jay-Z"), "99 Problems")
+        self.assertEqual(metadata.clean_title("Mambo #5", "Lou Bega"), "Mambo #5")
+        self.assertEqual(metadata.clean_title("Prospa - Dreams - Extended Mix", "Prospa"), "Dreams - Extended Mix")
+
     def test_clean_title(self):
         self.assertEqual(
             metadata.clean_title("Prospa - Dreams (Featuring X) [Official Video]", "Prospa"), "Dreams (feat. X)"
@@ -117,6 +138,45 @@ class LoudnessTest(unittest.TestCase):
         self.assertEqual(media.loudness_gain(-20.0, -2.0), 1.0)
         self.assertEqual(media.loudness_gain(-40.0, -30.0), 10.0)
         self.assertEqual(media.loudness_gain(10.0, 0.0), -20.0)
+
+
+class SquareCoverTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        for folder in ("covers", "thumbs"):
+            os.mkdir(os.path.join(self.dir, folder))
+        for patch in (
+            mock.patch.dict(config.CFG, library_dir=self.dir),
+            mock.patch.object(media, "ffmpeg", return_value="ffmpeg"),
+            mock.patch.object(media, "failed_covers", set()),
+            mock.patch.object(media, "remove_later"),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def bars(self, size, crop):
+        err = f"Stream #0:0: Video: webp, yuv420p(tv), {size}, 25 fps\n[Parsed_cropdetect_0] x1:0 crop={crop}\n"
+        with mock.patch.object(media, "run_ffmpeg", return_value=mock.Mock(stderr=err.encode())):
+            return media.black_bars("x")
+
+    def test_only_equal_bars_are_removed(self):
+        self.assertEqual(self.bars("640x480", "640:428:0:26"), "crop=iw:428:0:26,")
+        self.assertEqual(self.bars("1280x720", "1280:720:0:0"), "")
+        self.assertEqual(self.bars("1280x720", "1280:560:0:160"), "")
+        self.assertEqual(self.bars("1280x720", "1280:100:0:310"), "")
+
+    def test_youtube_covers_become_square_files_and_deezer_ones_are_left_alone(self):
+        deezer, youtube, broken = "covers/yt-a-dz12.jpg", "covers/yt-b.webp", "covers/yt-c.webp"
+        library.save({"tracks": [{"id": i, "cover": c} for i, c in enumerate((deezer, youtube, youtube, broken, ""))]})
+        with mock.patch.object(
+            media, "make_square", side_effect=lambda c: "covers/yt-b-sq.jpg" if c == youtube else ""
+        ):
+            media.sweep_covers()
+        covers = [t["cover"] for t in library.tracks()]
+        self.assertEqual(covers, [deezer, "covers/yt-b-sq.jpg", "covers/yt-b-sq.jpg", broken, ""])
+        media.remove_later.assert_called_once_with("covers", "cover", youtube)
+        self.assertFalse(any(map(media.needs_square, library.tracks())))
 
 
 @unittest.skipUnless(hasattr(os, "fork"), "needs POSIX signals")
