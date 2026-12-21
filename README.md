@@ -34,9 +34,10 @@ The service uses only the Python standard library. yt-dlp, Node and ffmpeg are t
 You need a recent Debian image on the board (yt-dlp needs glibc 2.31 or later), Internet access, nginx, and a correct clock (HTTPS fails otherwise; the installer turns on NTP).
 
 ```sh
-scp -r pocket-music-server debian@<board-ip>:~/beaglemusic-pkg
 ssh debian@<board-ip>
-cd ~/beaglemusic-pkg
+sudo apt install git
+git clone https://github.com/LudovicJulien/pocket-music-server.git
+cd pocket-music-server
 sudo sh install.sh
 ```
 
@@ -53,6 +54,38 @@ The installer:
 - makes the HTTPS certificate, see below.
 
 Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing the page in `site/`: the installer builds it again (`bundle.py`) and pre-compresses it for nginx.
+
+### What lives where
+
+The board keeps the code apart from what it runs and stores:
+
+| Folder | Holds | If lost |
+| --- | --- | --- |
+| `~/pocket-music-server` | The git clone: source, tests, installer. Nothing runs from here | Clone it again |
+| `~/beaglemusic` | The installed service (`beaglemusic/`), `config.json`, the profiles (`data/`) and the daily backups (`backups/`) | Profiles, settings and backups are gone |
+| `~/www` | The page, the music, covers, photos and `library.json` | The library is gone |
+
+`install.sh` copies the code from the clone into the other two. The service runs the copy, so a `git pull` changes nothing until the next install, and the profiles and the password never sit in a folder that git can commit or clean. systemd also lets the service write only to `data/`, `backups/` and `~/www`, never to its own code.
+
+### Update
+
+On your computer, push the change (the pre-push hook runs the checks first, see [Tests](#tests)). Then on the board:
+
+```sh
+cd ~/pocket-music-server && git pull && sudo sh install.sh
+```
+
+Or in one go from your computer: `ssh -t debian@<board-ip> "cd ~/pocket-music-server && git pull && sudo sh install.sh"`. Phones pick up the new page the next time the app opens.
+
+To go back to an earlier version:
+
+```sh
+cd ~/pocket-music-server
+git log --oneline -5
+git checkout <commit> && sudo sh install.sh
+```
+
+Run `git checkout main` before the next `git pull`.
 
 `sudo apt install ffmpeg` adds square covers, thumbnails and equal volume.
 
