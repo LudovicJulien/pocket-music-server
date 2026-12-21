@@ -173,7 +173,7 @@ function setHealthDot(h){httpsPort=h.https_port||0;const bad=(h.alerts||[]).some
 async function loadHealth(){clearTimeout(healthT);const el=$('#health');if(!el)return;let h;
  try{h=await api('health')}catch(e){if($('#health'))$('#health').innerHTML=`<div class="warn">${esc(e.message)}</div>`;return}
  setHealthDot(h);if(!$('#health'))return;
- const al=h.alerts||[],work=[];
+ const al=h.alerts||[],work=[],pe=h.page_errors||[];
  if(h.norm_pending)work.push(`Volume: ${h.norm_pending} song${h.norm_pending===1?'':'s'} to level${h.norm_current?` (now: ${esc(h.norm_current)})`:''}`);
  if(h.thumbs_pending)work.push(`Thumbnails: ${h.thumbs_pending} waiting`);
  const rows=[
@@ -186,9 +186,11 @@ async function loadHealth(){clearTimeout(healthT);const el=$('#health');if(!el)r
   ['Next update',h.update_next?fmtWhen(h.update_next):'n/a'],
   ['Secure address',!h.https_port?'not set up':location.protocol==='https:'?'in use':`<a class="lnk" href="https://${esc(location.hostname)}:${h.https_port}${esc(location.hash)}">switch</a> · <a class="lnk" href="beaglemusic-ca.crt">certificate</a>`],
   ['Backup drive',!h.backup_to?'not set':h.backup_error?'not reachable':h.backup_last?fmtWhen(h.backup_last):'first copy running'],
-  ['Background work',work.length?work.join('<br>'):'Nothing waiting']];
+  ['Background work',work.length?work.join('<br>'):'Nothing waiting'],
+  ['Page errors',pe.length?`${pe.length} · <button type="button" class="lnk" data-perr>clear</button>`:'none']];
  $('#health').innerHTML=(al.length?al.map(a=>`<div class="hs-al lv-${a.level}"><i></i><span>${esc(a.msg)}</span></div>`).join(''):`<div class="hs-al lv-ok"><i></i><span>All good.</span></div>`)
-  +rows.map(r=>`<div class="hs-row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('');
+  +rows.map(r=>`<div class="hs-row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('')
+  +pe.map(e=>`<div class="hs-err"><b>${esc(e.message)}</b><span>${esc(e.where)} · ${esc(e.page)} · ${e.count>1?e.count+' times, ':''}${fmtWhen(e.last)}</span><span>${esc(e.agent)}</span></div>`).join('');
  healthT=setTimeout(loadHealth,work.length?15000:60000)}
 
 const fmtSpace=mb=>mb>=1024?(mb/1024).toLocaleString('en-CA',{maximumFractionDigits:1})+' GB':Math.round(mb)+' MB';

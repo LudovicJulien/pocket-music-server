@@ -11,7 +11,7 @@ from .core.config import CFG
 from .core.errors import NoSpace, NotFound, QueueFull
 from .core.net import IMAGE_MAX_BYTES
 from .music import artists, library, playlists, profiles, tracks, trash
-from .system import health
+from .system import health, pageerrors
 from .youtube import discover, downloads, metadata, search, ytdlp
 
 ROUTES = {}
@@ -112,6 +112,23 @@ def library_artist(req):
 @route("GET", "/api/health")
 def get_health(req):
     return health.report()
+
+
+@route("GET", "/api/ping")
+def get_ping(req):
+    return {"ok": True}
+
+
+@route("POST", "/api/page-error")
+def post_page_error(req):
+    pageerrors.add(req.json())
+    return {"ok": True}
+
+
+@route("DELETE", "/api/page-error")
+def delete_page_errors(req):
+    pageerrors.clear()
+    return {"ok": True}
 
 
 @route("GET", "/api/status")

@@ -7,6 +7,7 @@ The page is built from site/ on every request (see bundle.py), so edits show up 
 Music, covers and profiles go to dev/.
 Searching and downloading for real need  pip install -U yt-dlp  and Node 22+.
 Optional YouTube API key:  YOUTUBE_API_KEY=... python dev.py
+Other ports or folder (the browser tests use them):  PORT=8888 API_PORT=8890 BM_DEV_DIR=dev python dev.py
 """
 
 import email.utils
@@ -28,10 +29,10 @@ import csp
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
-DEV = ROOT / "dev"
+DEV = Path(os.environ.get("BM_DEV_DIR") or ROOT / "dev").resolve()
 WWW = DEV / "www"
 PORT = int(os.environ.get("PORT", "8888"))
-API_PORT = 8890
+API_PORT = int(os.environ.get("API_PORT", "8890"))
 BUILT = {"index.html": bundle.page, "app.css": bundle.app_css, "app.js": bundle.app_js}
 # named here: on Windows, mimetypes reads the registry, which may call a .js file text/plain
 BUILT_TYPES = {
@@ -44,7 +45,7 @@ FROM_SITE = {"sw.js", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.
 
 def prepare():
     if not WWW.exists():
-        DEV.mkdir(exist_ok=True)
+        DEV.mkdir(parents=True, exist_ok=True)
         shutil.copytree(SITE, WWW)
         print("Working folder created:", DEV)
     cfg = DEV / "config.json"
@@ -64,6 +65,7 @@ def prepare():
             encoding="utf-8",
         )
     conf = json.loads(cfg.read_text(encoding="utf-8"))
+    conf["port"] = API_PORT
     if os.environ.get("YOUTUBE_API_KEY"):
         conf["youtube_api_key"] = os.environ["YOUTUBE_API_KEY"]
     run_cfg = DEV / "config.run.json"

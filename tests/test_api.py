@@ -117,9 +117,10 @@ class Server:
             json.dump(conf, f)
         self.proc = None
 
-    def start(self):
+    def start(self, **extra_env):
         env = dict(
             os.environ,
+            **extra_env,
             BM_CONFIG=self.config,
             PYTHONIOENCODING="utf-8",
             PATH="/usr/bin:/bin",
@@ -198,6 +199,30 @@ class ApiTest(unittest.TestCase):
     def tearDown(self):
         self.srv.stop()
         shutil.rmtree(self.base, ignore_errors=True)
+
+    def test_systemd_hears_ready_then_the_watchdog(self):
+        self.srv.stop()
+        path = os.path.join(self.base, "notify")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.bind(path)
+            s.settimeout(10)
+            # fed every 0.2 s
+            self.srv.start(NOTIFY_SOCKET=path, WATCHDOG_USEC="600000")
+            got = [s.recv(64), s.recv(64), s.recv(64)]
+        self.assertEqual(got, [b"READY=1", b"WATCHDOG=1", b"WATCHDOG=1"])
+
+    def test_page_errors_are_kept_once_with_a_count(self):
+        err = {"message": "x is undefined", "where": "/app.js:1:200", "page": "#album/A", "agent": "iPhone"}
+        for _ in range(3):
+            self.assertEqual(self.srv.call("POST", "/api/page-error", err)[0], 200)
+        self.srv.call("POST", "/api/page-error", dict(err, message="y" * 1000))
+        listed = self.srv.call("GET", "/api/health")[1]["page_errors"]
+        self.assertEqual([(e["message"][:5], e["count"]) for e in listed], [("yyyyy", 1), ("x is ", 3)])
+        self.assertEqual(len(listed[0]["message"]), 300)
+        self.assertEqual(self.srv.call("POST", "/api/page-error", {"message": ""})[0], 400)
+        self.assertEqual(self.srv.call("POST", "/api/page-error", ["not", "an", "object"])[0], 400)
+        self.srv.call("DELETE", "/api/page-error")
+        self.assertEqual(self.srv.call("GET", "/api/health")[1]["page_errors"], [])
 
     def test_status_reports_library_and_sources(self):
         code, d = self.srv.call("GET", "/api/status")

@@ -11,7 +11,7 @@ from datetime import date
 from ..core.config import CFG
 from ..music import library
 from ..youtube import ytdlp
-from . import media, offsite
+from . import media, offsite, pageerrors
 
 _systemd_cache = {"t": 0.0, "v": {}}
 
@@ -176,5 +176,6 @@ def report():
     h["norm_current"] = media.status["current"] if h["norm_pending"] else ""
     h["backup_to"] = bool((CFG.get("backup_to") or "").strip())
     h["backup_last"], h["backup_error"] = offsite.status["last"], offsite.status["error"]
+    h["page_errors"] = pageerrors.recent()
     h["alerts"] = _alerts(h)
     return h

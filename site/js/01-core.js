@@ -1,4 +1,13 @@
 /* Helpers, icons, the board's API and the library. */
+/* An error on a phone is sent to the board, which lists it in its status panel (Add page). Each one once, five at most
+   per visit; a board out of reach is not an error of the page. */
+const errSent=new Set();
+function reportError(message,where){message=String(message||'').slice(0,300);const k=message+'|'+where;
+ if(!message||errSent.has(k)||errSent.size>=5||/^(Load failed|Failed to fetch|NetworkError)/.test(message))return;errSent.add(k);
+ try{fetch('api/page-error',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
+  body:JSON.stringify({message,where,page:location.hash||'#',agent:navigator.userAgent})}).catch(()=>{})}catch(e){}}
+addEventListener('error',e=>{if(e.message)reportError(e.message,(e.filename||'').replace(location.origin,'')+':'+e.lineno+':'+e.colno)});
+addEventListener('unhandledrejection',e=>{const r=e.reason;reportError(r&&r.message||String(r),r&&r.stack?String(r.stack).split('\n').find(l=>/:\d+:\d+/.test(l))||'':'promise')});
 const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -121,4 +130,4 @@ async function loadLib(){
 }
 async function api(p,o){o=o||{};const h=Object.assign({},o.headers||{});
  const r=await fetch('api/'+p,Object.assign({},o,{headers:h}));let d={};try{d=await r.json()}catch(e){}
- if(!r.ok){throw new Error(d.error||('Error '+r.status))}return d}
+ if(!r.ok)throw new Error(d.error||(r.status===429?'Too many requests to the board. Try again in a moment.':'Error '+r.status));return d}

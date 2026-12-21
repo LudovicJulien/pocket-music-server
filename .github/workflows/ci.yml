@@ -17,3 +17,10 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -r requirements-dev.txt yt-dlp
       - run: sh check.sh -v
+        env:
+          E2E: "0"
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh e2e.sh -v

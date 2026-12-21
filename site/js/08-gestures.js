@@ -20,6 +20,7 @@ document.addEventListener('click',async e=>{
  if(x=g('[data-artimg]')){artTarget=x.dataset.artimg;$('#artfile').value='';$('#artfile').click();return}
  if(x=g('[data-artref]')){const n=x.dataset.artref;x.disabled=true;toast('Looking for a photo of '+n+'…');
   try{const r=await api('artist-photo-refresh?name='+encodeURIComponent(n),{method:'POST'});toast('Photo updated ('+r.source+')');await loadLib();rerender()}catch(er){toast(er.message);x.disabled=false}return}
+ if(g('[data-perr]')){try{await api('page-error',{method:'DELETE'});loadHealth()}catch(er){toast(er.message)}return}
  if(x=g('[data-artdel]')){
   try{await api('artist-image?name='+encodeURIComponent(x.dataset.artdel),{method:'DELETE'});toast('Photo removed');await loadLib();rerender()}catch(er){toast(er.message)}return}
  if(x=g('[data-playid]')){const t=byId.get(x.dataset.playid),c=homeCtx[x.dataset.ctx];playList(c&&c.length?c:lib.slice().reverse(),t&&t.id);return}

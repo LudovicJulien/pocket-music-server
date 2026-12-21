@@ -5,7 +5,7 @@ import threading
 from http.server import ThreadingHTTPServer
 
 from . import api
-from .core import config
+from .core import config, watchdog
 from .music import artists, library, profiles
 from .system import backups, media
 from .youtube import downloads, ytdlp
@@ -27,6 +27,7 @@ def main():
     threading.Thread(target=profiles.run_forever, daemon=True).start()
     server = ThreadingHTTPServer((config.CFG["listen"], int(config.CFG["port"])), api.Handler)
     print(f"BeagleMusic API on {config.CFG['listen']}:{config.CFG['port']}", flush=True)
+    watchdog.start(config.CFG["listen"], int(config.CFG["port"]))
     # systemd stops the service with SIGTERM: leave through the finally below
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

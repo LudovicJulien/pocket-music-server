@@ -27,7 +27,7 @@ The service uses only the Python standard library. yt-dlp, Node and ffmpeg are t
 - **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
 - **Offline listening.** Download an album or a playlist from its page and it plays without the board, at home with the board off or away from the Wi-Fi. The app itself opens without the board too, from what the phone kept. Songs added later to a downloaded playlist come along, and Library, Downloaded lists what is on the phone. Needs the secure address (see [HTTPS](#https)).
 - **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
-- **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, and alerts (a missing or outdated Node, for example). A red dot on the Add tab flags a serious problem.
+- **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, alerts (a missing or outdated Node, for example), and the JavaScript errors phones ran into, with the page and the device. A red dot on the Add tab flags a serious problem.
 
 ## Install on the board
 
@@ -110,6 +110,7 @@ There is no password: every device that can reach the board can play, add, edit 
 - The API refuses requests that a browser sends on behalf of another website, and requests for a domain name it does not know.
 - A Content-Security-Policy lets the page run only its own scripts from the board, and load images only from the board, YouTube and Deezer.
 - systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
+- nginx limits each device to 10 API requests a second (bursts of 50 pass), 20 image uploads a minute and 12 error reports a minute, and answers 429 past that. The page stays far below these limits; a page or a script stuck in a loop cannot keep the board busy.
 - On port 8888 (plain HTTP), the music and the listening data cross the network unencrypted. Port 8443 encrypts everything.
 
 ### HTTPS
@@ -127,7 +128,7 @@ On Android: Settings, Security, Encryption & credentials, Install a certificate,
 
 The board's certificate lasts 800 days, the most iOS accepts. Rerunning `install.sh` renews it a month before it expires, and the board status panel warns before that. It is also made again when the board's name or address changes. Use the `.local` name: a DHCP address may change between two installs.
 
-On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80.
+On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80. It also sets up the board as described in [Watchdogs](#watchdogs) and [SD card](#sd-card). Running it again changes nothing more.
 
 ## Performance on the board
 
@@ -141,6 +142,15 @@ Measured on a BeagleBone Black:
 - Media files get a new name whenever they change, so phones cache them for a year.
 - The page downloads the next track in the queue while the current one plays, so it can start even if the Wi-Fi drops. Tracks over 15 minutes are streamed as usual to spare the phone's memory.
 - `library.json` stays in memory until the file changes. Parsing 2,000 tracks takes 140 ms on the board.
+
+## Watchdogs
+
+- The service tells systemd when it is ready, then every 30 seconds sends itself a request (`/api/ping`) through the same threads as the phones'. When it answers, it feeds the systemd watchdog. A service that runs but stops answering for 90 seconds is restarted.
+- `tune-board.sh` turns on the watchdog in the board's processor: if the whole system freezes, the board restarts after 30 seconds.
+
+## SD card
+
+SD cards wear out with writes. `tune-board.sh` keeps the system journal in memory (up to 32 MB, lost at reboot), sets swappiness to 10 so swap is used only when memory runs out, and mounts the root file system with `noatime` so that reading a file writes nothing. It edits `/etc/fstab` only when `noatime` is missing, and keeps the previous one as `/etc/fstab.before-tune`.
 
 ## Data safety
 
@@ -188,6 +198,7 @@ server/beaglemusic/
     errors.py     exceptions that the API turns into HTTP statuses
     storage.py    durable JSON writes, safe paths, free space
     net.py        HTTP requests and image downloads
+    watchdog.py   start-up and watchdog messages to systemd
   music/          the library and its listeners
     library.py    library.json: cached reads, locked edits
     tracks.py     add, remove and edit tracks, Deezer covers
@@ -205,6 +216,7 @@ server/beaglemusic/
   system/         the board and background jobs
     media.py      square covers, thumbnails and loudness normalisation with ffmpeg
     health.py     the board status panel
+    pageerrors.py the JavaScript errors the phones report
     backups.py    daily backups and recovery
 site/           the web app
   index.html    the HTML
@@ -214,7 +226,9 @@ site/           the web app
 bundle.py       builds index.html, app.css and app.js; their names carry a version, so phones keep them until they change
 csp.py          the Content-Security-Policy
 install.sh      board installer
-tune-board.sh   turns off the image's unused web services
+nginx-site.sh   the nginx site, written by install.sh
+tune-board.sh   board setup: unused web services off, fewer SD card writes, hardware watchdog
+e2e/            browser tests, run by e2e.sh
 dev.py          local development server
 ```
 
@@ -222,13 +236,19 @@ dev.py          local development server
 
 ```sh
 pip install -r requirements-dev.txt   # ruff, at the version CI uses
-sh check.sh                           # what CI runs: lint, format, shell syntax, tests
+sh check.sh                           # what CI runs: lint, format, shell syntax, tests, browser tests
 git config core.hooksPath .githooks   # once per clone: check.sh runs before every push
 ```
+
+`check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. `E2E=0 sh check.sh` leaves the browser tests out.
 
 The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. ruff is pinned because a new release can add rules that fail code that passed before; raise the version in `requirements-dev.txt` on purpose, and fix what it finds in the same commit.
 
 `tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers the page's security policy, metadata cleanup, delayed profile writes, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
+
+`tests/test_nginx.py` writes the nginx site and has nginx 1.22 (Debian 12) and 1.26 (Debian 13) check it with `nginx -t` in Docker. A site that nginx refuses would stop it at the next boot. Without Docker this test is skipped, except in CI.
+
+`e2e/test_app.py` runs `dev.py` on a small library and drives the page in Chromium and in WebKit, Safari's engine, on an iPhone-sized touch screen: every page opens, the back button and the swipe close an album, a playlist is made without a password, and an error on the page reaches the board status panel. Any JavaScript error fails the test. `e2e.sh` runs it inside the Playwright Docker image, which has both browsers and their libraries, at the version pinned in `requirements-dev.txt`. WebKit on Linux cannot make touch events, so the swipe test runs in Chromium only.
 
 ## Troubleshooting
 
