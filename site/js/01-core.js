@@ -114,9 +114,10 @@ function setLib(d){lib=(d.tracks||[]).filter(t=>t&&t.id&&t.file);artistImg=d.art
  $('#foot').textContent=lib.length?`${lib.length} song${lib.length===1?'':'s'} · ${Math.round(total/60)} min`:'';
 }
 /* true when the library changed; when the board cannot be reached, the last known one stays */
+/* also tells whether the board answers, which decides what can play (see 09-offline.js) */
 async function loadLib(){
- try{const r=await fetch('library.json',{cache:'no-cache'});if(!r.ok)return false;const d=await r.json(),raw=JSON.stringify(d);
-  if(raw===libRaw)return false;setLib(d);libRaw=raw;store.set('bm_lib',d);return true}catch(e){return false}
+ try{const r=await fetch('library.json',{cache:'no-cache'});setBoardDown(!r.ok||r.headers.get('X-BM-Cache')==='1');if(!r.ok)return false;const d=await r.json(),raw=JSON.stringify(d);
+  if(raw===libRaw)return false;setLib(d);libRaw=raw;store.set('bm_lib',d);offSync();return true}catch(e){setBoardDown(true);return false}
 }
 async function api(p,o){o=o||{};const h=Object.assign({},o.headers||{});const pw=sess.get('pw');if(pw)h['X-Password']=pw;
  const r=await fetch('api/'+p,Object.assign({},o,{headers:h}));let d={};try{d=await r.json()}catch(e){}

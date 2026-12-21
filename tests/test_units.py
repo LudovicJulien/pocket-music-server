@@ -19,7 +19,7 @@ import csp  # noqa: E402
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
-from beaglemusic.system import backups, media, offsite  # noqa: E402
+from beaglemusic.system import backups, health, media, offsite  # noqa: E402
 from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
 
 
@@ -300,6 +300,21 @@ class SquareCoverTest(unittest.TestCase):
         kept, dropped = library.tracks()
         self.assertEqual(kept["color"], "#ff8000")
         self.assertFalse(any(k in dropped for k in made))
+
+
+class CertificateTest(unittest.TestCase):
+    def test_days_left_on_the_board_certificate(self):
+        with mock.patch.object(health, "TLS_CERT", os.path.join(ROOT, "missing.crt")):
+            self.assertEqual(health._tls(), {})
+        end = time.strftime("%b %d %H:%M:%S %Y GMT", time.gmtime(time.time() + 10 * 86400 + 60))
+        answer = mock.Mock(stdout=f"notAfter={end}\n")
+        for patch in (
+            mock.patch.object(health.os.path, "isfile", return_value=True),
+            mock.patch.object(health.subprocess, "run", return_value=answer),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.assertEqual(health._tls(), {"https_port": 8443, "tls_days": 10})
 
 
 class OffsiteBackupTest(unittest.TestCase):

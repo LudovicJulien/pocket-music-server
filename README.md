@@ -5,7 +5,7 @@ A self-hosted music app for a home network, built for a BeagleBone Black (one AR
 The app itself is called BeagleMusic.
 
 ```
-Phone ──► nginx :8888 ──► index.html, library.json, music/, covers/, thumbs/ ...
+Phone ──► nginx :8888 (HTTP) or :8443 (HTTPS) ──► index.html, library.json, music/, covers/, thumbs/ ...
                  └─ /api/ ──► Python service :8890 (127.0.0.1) ──► yt-dlp workers ──► YouTube
                                                                └─► Deezer (albums, covers, artist photos)
 ```
@@ -25,6 +25,7 @@ The service uses only the Python standard library. yt-dlp, Node and ffmpeg are t
 - **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks. To go back, swipe right from the left edge, or from any part of a page that has no track or scrolling shelf under the finger.
 - **Profiles.** Up to 12 listeners. Each has their own favourites, play counts, resume position and yearly recap, stored on the board and synced across devices.
 - **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
+- **Offline listening.** Download an album or a playlist from its page and it plays without the board, at home with the board off or away from the Wi-Fi. The app itself opens without the board too, from what the phone kept. Songs added later to a downloaded playlist come along, and Library, Downloaded lists what is on the phone. Needs the secure address (see [HTTPS](#https)).
 - **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
 - **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, and alerts (a missing or outdated Node, for example). A red dot on the Add tab flags a serious problem.
 
@@ -48,7 +49,8 @@ The installer:
 - copies the service to `~/beaglemusic/beaglemusic/` and the page to `~/www/`;
 - creates a Python venv in `/opt/beaglemusic/venv` with yt-dlp and yt-dlp-ejs (the scripts that solve YouTube's JavaScript challenges);
 - installs the official Node build into `/opt/beaglemusic/node` when the system Node is older than what yt-dlp requires (22 today), after checking its SHA-256;
-- sets up the `beaglemusic` systemd service, a weekly yt-dlp update (Mondays around 4 am), and nginx on port 8888. Ports 80 and 8080 are left alone.
+- sets up the `beaglemusic` systemd service, a weekly yt-dlp update (Mondays around 4 am), and nginx on port 8888, plus 8443 for HTTPS. Ports 80 and 8080 are left alone;
+- makes the HTTPS certificate, see below.
 
 Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing the page in `site/`: the installer builds it again (`bundle.py`) and pre-compresses it for nginx.
 
@@ -74,10 +76,25 @@ Playing, searching, adding and deleting tracks, and changing artist photos, are 
 ## Security
 
 - The API refuses requests that a browser sends on behalf of another website, and requests for a domain name it does not know.
-- A Content-Security-Policy lets the page run its own script only, recognised by its hash, and load images only from the board, YouTube and Deezer.
+- A Content-Security-Policy lets the page run only its own scripts from the board, and load images only from the board, YouTube and Deezer.
 - After 10 wrong passwords, a device has to wait 5 minutes.
 - systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
-- The admin password crosses the network unencrypted (plain HTTP), so use it only on a network you trust.
+- On port 8888 (plain HTTP), the admin password crosses the network unencrypted. Port 8443 encrypts everything.
+
+### HTTPS
+
+The installer makes a small certificate authority on the board (`/etc/beaglemusic/tls`, kept across reinstalls) and signs a certificate for the board's names and addresses with it. A phone trusts that certificate once the authority is installed on it, once per phone. Offline listening needs it: browsers keep files for a page only when it is secure.
+
+On an iPhone:
+
+1. In Safari, open `http://beaglebone.local:8888/beaglemusic-ca.crt` (or the link in the board status panel, Secure address) and allow the download.
+2. Settings, General, VPN & Device Management: install the BeagleMusic profile.
+3. Settings, General, About, Certificate Trust Settings: turn on full trust for BeagleMusic.
+4. Open `https://beaglebone.local:8443` and add it to the home screen again. The old icon (HTTP) is a separate app for iOS: remove it. Profiles live on the board, so picking yours brings back favourites and history.
+
+On Android: Settings, Security, Encryption & credentials, Install a certificate, CA certificate.
+
+The board's certificate lasts 800 days, the most iOS accepts. Rerunning `install.sh` renews it a month before it expires, and the board status panel warns before that. It is also made again when the board's name or address changes. Use the `.local` name: a DHCP address may change between two installs.
 
 On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80.
 
@@ -127,7 +144,7 @@ Same page and same service, without the board. Useful to work on the page or try
 2. Run `python dev.py` (or double-click `dev.bat` on Windows).
 3. Open `http://localhost:8888`. The password is `dev`.
 
-The page is put together from `site/` on every reload, so edits show up at once. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
+The page is put together from `site/` on every reload, so edits show up at once. Offline listening works there too: browsers treat `localhost` as secure. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
 
 ## Code layout
 
@@ -162,6 +179,7 @@ site/           the web app
   index.html    the HTML
   css/          the styles, joined into app.css in the order of their names
   js/           the script, joined into app.js the same way and sharing one scope, as one file would
+  sw.js         the service worker: the app and downloaded songs without the board
 bundle.py       builds index.html, app.css and app.js; their names carry a version, so phones keep them until they change
 csp.py          the Content-Security-Policy
 install.sh      board installer

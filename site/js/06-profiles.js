@@ -44,7 +44,7 @@ async function withAdmin(box,fn){const f=$('.mdl-pw',box),i=f&&$('input',f);
  if(!sess.get('pw')){if(f){f.hidden=false;i.focus()}throw new Error('Enter the admin password.')}
  try{return await fn()}catch(e){if(/incorrect/i.test(e.message)&&f){f.hidden=false;i.value='';i.focus()}throw e}}
 async function ensurePw(){if(sess.get('pw'))return true;
- return !!await modal({title:'Admin password',html:'<p>This changes the library. Enter the password set on the BeagleBone. It is remembered for this session.</p>'+pwField(),actions:[{label:'Cancel',cancel:true},{label:'Continue',cls:'pri',primary:true}],submit:box=>withAdmin(box,async()=>true)})}
+ return !!await modal({title:'Admin password',html:'<p>This changes the library. Enter the password set on the BeagleBone. It is remembered for this session.</p>'+(location.protocol==='http:'&&httpsPort?`<p class="note">On this address the password travels unencrypted. The board also has a secure one: Add page, board status, Secure address.</p>`:'')+pwField(),actions:[{label:'Cancel',cancel:true},{label:'Continue',cls:'pri',primary:true}],submit:box=>withAdmin(box,async()=>true)})}
 async function adminDo(fn){if(!await ensurePw())return;try{return await fn()}catch(e){toast(e.message)}}
 function rerender(){const m=$('#main'),y=m.scrollTop;route();m.style.scrollBehavior='auto';m.scrollTop=y;m.style.scrollBehavior=''}
 

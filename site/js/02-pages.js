@@ -1,6 +1,6 @@
 /* Rows, cards and every page: Home, Library, albums, artists, playlists, search, Add. */
 function row(t,i,grip){const on=cur()&&cur().id===t.id;
- return `<div class="row${on?' playing':''}" data-id="${esc(t.id)}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${esc(t.title)}">${grip===true?`<span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span>`:''}
+ return `<div class="row${on?' playing':''}${offMap[t.id]?' dl':''}" data-id="${esc(t.id)}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${esc(t.title)}">${grip===true?`<span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span>`:''}
  <div class="rn"><b>${i+1}</b><span class="eq"><i></i><i></i><i></i></span><span class="pl">${ic.play}</span></div>${cv(t,'sm')}
  <div class="rt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div>
  <div class="ra">${esc(t.album&&t.album!==t.title?t.album:'')}</div>
@@ -123,7 +123,7 @@ const V={
   ${topArtists(rec)}`},
  songs(){if(!lib.length)return empty();return `<h1 class="vt">Songs</h1><p class="sub">${lib.length} song${lib.length===1?'':'s'}</p>${actions()}${list(lib)}`},
  library(){if(!lib.length)return empty();
-  const cats=[['#playlists','Playlists','list'],['#artists','Artists','user'],['#albums','Albums','disc'],['#songs','Songs','note'],['#favs','Favourites','heart']];
+  const cats=[['#playlists','Playlists','list'],['#artists','Artists','user'],['#albums','Albums','disc'],['#songs','Songs','note'],['#favs','Favourites','heart'],...(OFF_OK?[['#downloads','Downloaded','dl']]:[])];
   return `<h1 class="vt">Library</h1><nav class="libcats">${cats.map(c=>`<a href="${c[0]}">${ic[c[2]]}<span>${c[1]}</span><i class="chev">${ic.chev}</i></a>`).join('')}</nav>
   <h2 class="sec">Recently added</h2><div class="grid">${albumsOf(lib.slice().reverse()).slice(0,LIB_RECENT).map(albumCard).join('')}</div>`},
  albums(){if(!lib.length)return empty();const a=albumsOf(lib);shown=a.flatMap(x=>x.tracks);return `<h1 class="vt">Albums</h1>${actions()}<div class="grid">${lazy(a,albumCard,LZ_CARDS)}</div>`},
@@ -134,7 +134,7 @@ const V={
  album(k){const a=albumsOf(lib).find(x=>x.key===k);if(!a)return `<h1 class="vt">Album not found</h1>`;
   const d=a.tracks.reduce((s,t)=>s+(t.duration||0),0);
   return `<div class="dh alb">${cv(a.tracks[0])}<div><h1>${esc(a.name)}</h1><p><a href="#artist/${encodeURIComponent(a.artist)}">${esc(a.artist)}</a></p><p class="alb-m">${a.tracks.length} song${a.tracks.length===1?'':'s'} · ${Math.round(d/60)} min</p></div></div>
-  <div class="btns alb-b"><button class="btn white" data-playall>${ic.play}Play</button><button class="btn" data-shufall>${ic.shuf}Shuffle</button></div><div class="alb-l">${list(a.tracks)}</div>`},
+  <div class="btns alb-b"><button class="btn white" data-playall>${ic.play}Play</button><button class="btn" data-shufall>${ic.shuf}Shuffle</button>${offBtn('album:'+a.key)}</div><div class="alb-l">${list(a.tracks)}</div>`},
  artist(n){const a=artistsOf(lib).find(x=>x.name===n);if(!a)return `<h1 class="vt">Artist not found</h1>`;
   return `<div class="dh round">${av(a.name)}<div><h1>${esc(a.name)}</h1><p>${a.tracks.length} song${a.tracks.length===1?'':'s'}</p><div class="acts"><button class="btn" data-artimg="${esc(a.name)}">${ic.plus}${(artistImg[a.name]||{}).image?'Change photo':'Add a photo'}</button><button class="btn" data-artref="${esc(a.name)}">${ic.rep}Refresh photo</button>${(artistImg[a.name]||{}).image?`<button class="btn" data-artdel="${esc(a.name)}">Remove photo</button>`:''}</div></div></div><input type="file" id="artfile" accept="image/*" hidden>${actions()}${list(a.tracks)}
   <h2 class="sec">Albums</h2><div class="grid">${lazy(albumsOf(a.tracks),albumCard,LZ_CARDS)}</div>`},
@@ -149,7 +149,7 @@ const V={
  playlists(){return `<h1 class="vt">Playlists</h1><p class="sub">${playlists.length?playlists.length+' playlist'+(playlists.length===1?'':'s'):'Create your first playlist to group your songs.'}</p><div class="btns"><button class="btn pri" data-newpl>${ic.plus}New playlist</button></div>${playlists.length?`<div class="grid" style="margin-top:18px">${lazy(playlists,plCard,LZ_CARDS)}</div>`:''}`},
  playlist(id){const p=playlists.find(x=>x.id===id);if(!p)return `<h1 class="vt">Playlist not found</h1><p class="sub"><a href="#playlists" style="color:var(--accent)">See my playlists</a></p>`;
   const tr=pTracks(p),d=tr.reduce((s,t)=>s+(t.duration||0),0);
-  return `<div class="dh">${plcv(p)}<div><h1>${esc(p.name)}</h1><p>${tr.length} song${tr.length===1?'':'s'}${tr.length?', '+Math.max(1,Math.round(d/60))+' min':''}</p><div class="acts"><button class="btn" data-editpl="${esc(p.id)}">${ic.edit}Edit</button><button class="btn outred" data-delpl="${esc(p.id)}">${ic.trash}Delete playlist</button></div></div></div>
+  return `<div class="dh">${plcv(p)}<div><h1>${esc(p.name)}</h1><p>${tr.length} song${tr.length===1?'':'s'}${tr.length?', '+Math.max(1,Math.round(d/60))+' min':''}</p><div class="acts"><button class="btn" data-editpl="${esc(p.id)}">${ic.edit}Edit</button><button class="btn outred" data-delpl="${esc(p.id)}">${ic.trash}Delete playlist</button>${tr.length?offBtn('playlist:'+p.id):''}</div></div></div>
   ${tr.length?actions()+list(tr,p.id):`<p class="sub" style="margin-top:18px">This playlist is empty. Open the <b>···</b> menu on a song and choose “Add to a playlist”.</p>`}`},
  recap(a){return recapView(a)},
  add(){return addView()}
@@ -168,7 +168,8 @@ let healthT=0;
 const fmtWhen=ts=>ts?new Intl.DateTimeFormat('en-CA',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(ts*1000)):'n/a';
 const fmtUp=s=>{const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} d ${h} h`:h?`${h} h ${m} min`:`${m} min`};
 const num=(n,d)=>Number(n).toLocaleString('en-CA',{maximumFractionDigits:d||0});
-function setHealthDot(h){const bad=(h.alerts||[]).some(a=>a.level==='bad');$$('[data-r="add"]').forEach(a=>a.classList.toggle('has-al',bad))}
+let httpsPort=0;
+function setHealthDot(h){httpsPort=h.https_port||0;const bad=(h.alerts||[]).some(a=>a.level==='bad');$$('[data-r="add"]').forEach(a=>a.classList.toggle('has-al',bad))}
 async function loadHealth(){clearTimeout(healthT);const el=$('#health');if(!el)return;let h;
  try{h=await api('health')}catch(e){if($('#health'))$('#health').innerHTML=`<div class="warn">${esc(e.message)}</div>`;return}
  setHealthDot(h);if(!$('#health'))return;
@@ -183,6 +184,7 @@ async function loadHealth(){clearTimeout(healthT);const el=$('#health');if(!el)r
   ['yt-dlp',h.ytdlp?esc(h.ytdlp)+(h.ytdlp_mode==='worker'?' · loaded in memory':''):(h.ytdlp_mode?'external program':'missing')],
   ['Last update',h.update_last?fmtWhen(h.update_last)+(h.update_ok?'':' · failed'):('timer_on' in h?'not yet':'n/a')],
   ['Next update',h.update_next?fmtWhen(h.update_next):'n/a'],
+  ['Secure address',!h.https_port?'not set up':location.protocol==='https:'?'in use':`<a class="lnk" href="https://${esc(location.hostname)}:${h.https_port}${esc(location.hash)}">switch</a> · <a class="lnk" href="beaglemusic-ca.crt">certificate</a>`],
   ['Backup drive',!h.backup_to?'not set':h.backup_error?'not reachable':h.backup_last?fmtWhen(h.backup_last):'first copy running'],
   ['Background work',work.length?work.join('<br>'):'Nothing waiting']];
  $('#health').innerHTML=(al.length?al.map(a=>`<div class="hs-al lv-${a.level}"><i></i><span>${esc(a.msg)}</span></div>`).join(''):`<div class="hs-al lv-ok"><i></i><span>All good.</span></div>`)

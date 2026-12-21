@@ -39,7 +39,7 @@ BUILT_TYPES = {
     "app.css": "text/css; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
 }
-FROM_SITE = {"manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
+FROM_SITE = {"sw.js", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
 
 
 def prepare():
@@ -121,6 +121,8 @@ class Front(BaseHTTPRequestHandler):
             return self.reply(404, b"", "text/plain")
         data = path.read_bytes()
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if path.suffix == ".js":  # see BUILT_TYPES
+            content_type = "text/javascript"
         if path.suffix in (".html", ".webmanifest", ".json"):
             content_type += "; charset=utf-8"
         modified = email.utils.formatdate(path.stat().st_mtime, usegmt=True)

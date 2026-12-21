@@ -16,7 +16,7 @@ mkdir -p "$APP" "$SITE/music" "$SITE/covers" "$SITE/thumbs" "$SITE/artists" "$SI
 rm -rf "$APP/beaglemusic" "$APP/beaglemusic_api.py"
 cp -r "$HERE/server/beaglemusic" "$APP/"
 find "$APP/beaglemusic" -name __pycache__ -prune -exec rm -rf {} +
-cp "$HERE/site/manifest.webmanifest" "$HERE/site/apple-touch-icon.png" "$HERE/site/icon-192.png" "$HERE/site/icon-512.png" "$SITE/"
+cp "$HERE/site/sw.js" "$HERE/site/manifest.webmanifest" "$HERE/site/apple-touch-icon.png" "$HERE/site/icon-192.png" "$HERE/site/icon-512.png" "$SITE/"
 cp "$HERE/site/presets/"* "$SITE/presets/"
 cp "$HERE/site/splash/"* "$SITE/splash/"
 
@@ -185,6 +185,40 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
+# HTTPS on port 8443, with a certificate signed by a small authority made on the board. A phone trusts it once the
+# authority's certificate (beaglemusic-ca.crt, on the site) is installed. The authority is kept across reinstalls;
+# the board's certificate is made again when its names or addresses change, and a month before it expires.
+# iOS refuses certificates valid more than 825 days.
+TLS=/etc/beaglemusic/tls
+mkdir -p "$TLS"
+chmod 755 "$TLS"
+NAME=$(echo "${BOARD_NAME:-$(hostname)}" | tr 'A-Z' 'a-z')
+if [ ! -f "$TLS/ca.key" ]; then
+  openssl req -x509 -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 \
+    -subj "/CN=BeagleMusic $NAME" -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$TLS/ca.key" -out "$TLS/ca.crt" 2>/dev/null
+  chmod 600 "$TLS/ca.key"
+fi
+SANS="DNS:$NAME.local,DNS:$NAME,DNS:localhost,IP:127.0.0.1"
+for ip in $(hostname -I); do SANS="$SANS,IP:$ip"; done
+for h in $(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('allowed_hosts') or []))" "$APP/config.json"); do
+  SANS="$SANS,DNS:$h"
+done
+if [ ! -f "$TLS/server.crt" ] || [ "$(cat "$TLS/server.sans" 2>/dev/null)" != "$SANS" ] \
+  || ! openssl x509 -checkend 2592000 -noout -in "$TLS/server.crt" >/dev/null; then
+  printf 'subjectAltName=%s\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' "$SANS" > "$TLS/server.ext"
+  openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -subj "/CN=$NAME.local" \
+    -keyout "$TLS/server.key" -out "$TLS/server.csr" 2>/dev/null
+  openssl x509 -req -in "$TLS/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" -set_serial "0x$(openssl rand -hex 8)" \
+    -days 800 -extfile "$TLS/server.ext" -out "$TLS/server.crt" 2>/dev/null
+  chmod 600 "$TLS/server.key"
+  rm -f "$TLS/server.csr" "$TLS/server.ext"
+  echo "$SANS" > "$TLS/server.sans"
+fi
+# only the authority's certificate goes on the site, never its key
+openssl x509 -in "$TLS/ca.crt" -outform der -out "$SITE/beaglemusic-ca.crt"
+chmod 644 "$SITE/beaglemusic-ca.crt"
+
 # An nginx location with an add_header of its own drops those of the server: each one includes this file.
 # The policy only lets the board's own scripts run (app.js), and inline ones by their hash.
 mkdir -p /etc/nginx/snippets
@@ -199,6 +233,12 @@ cat > /etc/nginx/sites-available/beaglemusic <<EOF
 server {
     listen 8888;
     listen [::]:8888;
+    listen 8443 ssl http2;
+    listen [::]:8443 ssl http2;
+    ssl_certificate $TLS/server.crt;
+    ssl_certificate_key $TLS/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:beaglemusic:1m;
     root $SITE;
     index index.html;
     autoindex off;
@@ -251,6 +291,11 @@ server {
         include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
+    # the service worker must always be checked for a new version
+    location = /sw.js {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
+        add_header Cache-Control "no-cache";
+    }
     location = /index.html {
         include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "no-cache";
@@ -300,3 +345,4 @@ timedatectl set-ntp true 2>/dev/null || true
 echo "BeagleMusic is installed."
 echo "Open:  http://$(hostname | tr 'A-Z' 'a-z').local:8888"
 echo "  or:  http://$(hostname -I | awk '{print $1}'):8888"
+echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr 'A-Z' 'a-z').local:8443"

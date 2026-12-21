@@ -87,7 +87,10 @@ function restore(force){const r=PD.resume;if(!r||!Array.isArray(r.q))return;if(!
  const d=t.duration||0,pp=d?Math.min(1000,(r.t||0)/d*1000):0;
  [['#seek','#tc','#td'],['#nseek','#ntc','#ntd']].forEach(([a,b,c])=>{const e=$(a);e.value=pp;e.style.setProperty('--p',(pp/10)+'%');$(b).textContent=fmt(r.t||0);$(c).textContent=endT(c,d,r.t||0)});
  ui()}
-function playTrack(t){awake();lastCT=null;xfCancel();if(restoring){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}counted=false;errRetry='';audio.src=srcOf(t);audio.play().catch(()=>{});ui();saveResume(true)}
+function playTrack(t){
+ /* without the board, only downloaded songs play: go on to the next one */
+ if(boardDown&&OFF_OK&&!offMap[t.id]){const j=queue.findIndex((x,i)=>i>qi&&offMap[x.id]);if(j<0){toast('Not downloaded, and the board can’t be reached.');ui();return}qi=j;t=queue[j]}
+ awake();lastCT=null;xfCancel();if(restoring){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}counted=false;errRetry='';audio.src=srcOf(t);audio.play().catch(()=>{});ui();saveResume(true)}
 function playList(tr,id){if(!tr.length)return;setQueue(tr,id||tr[0].id);playTrack(cur())}
 function next(auto){if(!queue.length)return;if(qi+1<queue.length){qi++;playTrack(cur())}else if(repeat===1){qi=0;playTrack(cur())}else if(auto){audio.pause();audio.currentTime=0;ui()}}
 function prev(){if(!queue.length)return;if(audio.currentTime>3||qi===0){audio.currentTime=0;return}qi--;playTrack(cur())}

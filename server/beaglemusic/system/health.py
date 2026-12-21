@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import time
 from datetime import date
@@ -101,6 +102,29 @@ def _tools():
     return h
 
 
+# made by install.sh, which also sets nginx to listen on this port
+TLS_CERT = "/etc/beaglemusic/tls/server.crt"
+HTTPS_PORT = 8443
+
+
+def _tls():
+    """The HTTPS port and the days left on the board's certificate, when install.sh made one."""
+    if not os.path.isfile(TLS_CERT):
+        return {}
+    try:
+        r = subprocess.run(
+            ["openssl", "x509", "-enddate", "-noout", "-in", TLS_CERT],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        end = ssl.cert_time_to_seconds(r.stdout.strip().partition("=")[2])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"https_port": HTTPS_PORT}
+    return {"https_port": HTTPS_PORT, "tls_days": int((end - time.time()) // 86400)}
+
+
 def _alerts(h):
     out = []
     temp = h["temp_c"]
@@ -136,6 +160,8 @@ def _alerts(h):
         out.append(("warn", "Automatic yt-dlp updates are turned off."))
     if not h["ffmpeg"]:
         out.append(("warn", "ffmpeg is missing: no thumbnails and no equal volume."))
+    if h.get("tls_days") is not None and h["tls_days"] < 30:
+        out.append(("warn", f"The HTTPS certificate expires in {max(0, h['tls_days'])} days. Run install.sh again."))
     if h["backup_error"]:
         out.append(("warn", h["backup_error"]))
     elif h["backup_to"] and h["backup_last"] and time.time() - h["backup_last"] > 3 * 86400:
@@ -144,7 +170,7 @@ def _alerts(h):
 
 
 def report():
-    h = dict(_system(), **_tools(), **update_timer())
+    h = dict(_system(), **_tools(), **update_timer(), **_tls())
     h["tracks"] = len(library.tracks())
     h["thumbs_pending"], h["norm_pending"] = media.pending()
     h["norm_current"] = media.status["current"] if h["norm_pending"] else ""

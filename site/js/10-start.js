@@ -93,6 +93,7 @@ $('#view').innerHTML=skel();
   restore();route();ui();
   if(first===null)sp.then(applySync);else if(first.main){ui()}
  }
+ if(OFF_OK)navigator.serviceWorker.register('sw.js').catch(()=>{});
  checkUpdate();
  setTimeout(()=>api('health').then(setHealthDot).catch(()=>{}),4000);
 })();
