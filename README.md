@@ -60,7 +60,7 @@ Running `install.sh` again updates an existing install and keeps the config, the
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `password` | random | Admin password for edits (track info, playlists, photos, deleting profiles) |
+| `password` | random | Admin password for edits (track info, playlists, playlist covers, deleting profiles) |
 | `library_dir` | `~/www` | Where the library and media files live |
 | `min_free_mb` | 150 | Downloads are refused below this much free space |
 | `youtube_api_key` | empty | Optional YouTube Data API v3 key. Searches are faster with it; the free quota allows about 100 searches a day. Without it, yt-dlp searches |
@@ -68,7 +68,7 @@ Running `install.sh` again updates an existing install and keeps the config, the
 | `yt_max_queue` | 5 | Downloads waiting or running at most |
 | `allowed_hosts` | `[]` | Extra domain names the site may be opened under. IP addresses, plain names such as `beaglebone`, `*.local`, `*.lan`, `*.home.arpa` and `*.ts.net` (Tailscale) already work |
 
-Playing, searching, adding and deleting tracks are open to every device on the network. Profiles have no password either: anyone can pick, create or rename one, and only deleting one asks for the admin password. Keep the site on your home network and do not expose it to the Internet.
+Playing, searching, adding and deleting tracks, and changing artist photos, are open to every device on the network. Profiles have no password either: anyone can pick, create or rename one, and only deleting one asks for the admin password. Keep the site on your home network and do not expose it to the Internet.
 
 ## Security
 

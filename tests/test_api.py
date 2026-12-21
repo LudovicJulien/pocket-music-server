@@ -376,13 +376,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=missing", raw=PNG, auth=True)[0], 404)
 
     def test_artist_image_upload_and_removal(self):
-        self.assertEqual(self.srv.call("POST", "/api/artist-image?name=Owned", raw=PNG)[0], 403)
-        self.assertEqual(self.srv.call("POST", "/api/artist-image?name=Nobody", raw=PNG, auth=True)[0], 404)
-        code, d = self.srv.call("POST", "/api/artist-image?name=Owned", raw=PNG, auth=True)
+        # artist photos need no password
+        self.assertEqual(self.srv.call("POST", "/api/artist-image?name=Nobody", raw=PNG)[0], 404)
+        code, d = self.srv.call("POST", "/api/artist-image?name=Owned", raw=PNG)
         self.assertEqual(code, 200)
         self.assertTrue(os.path.exists(os.path.join(self.srv.www, d["image"])))
         self.assertEqual(self.srv.library()["artists"]["Owned"], {"image": d["image"]})
-        self.assertEqual(self.srv.call("DELETE", "/api/artist-image?name=Owned", auth=True)[0], 200)
+        self.assertEqual(self.srv.call("DELETE", "/api/artist-image?name=Owned")[0], 200)
         self.assertNotIn("Owned", self.srv.library()["artists"])
         self.assertFalse(os.path.exists(os.path.join(self.srv.www, d["image"])))
 

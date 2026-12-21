@@ -303,7 +303,7 @@ def post_playlist_image(req):
     return {"ok": True, "image": rel}
 
 
-@route("POST", "/api/artist-image", auth=True)
+@route("POST", "/api/artist-image")
 def post_artist_image(req):
     if not req.artist():
         raise ValueError("Artist name missing.")
@@ -314,7 +314,7 @@ def post_artist_image(req):
     return {"ok": True, "image": rel}
 
 
-@route("DELETE", "/api/artist-image", auth=True)
+@route("DELETE", "/api/artist-image")
 def delete_artist_image(req):
     name = req.artist()
     if not name:
@@ -323,7 +323,7 @@ def delete_artist_image(req):
     return {"ok": True}
 
 
-@route("POST", "/api/artist-photo-refresh", auth=True)
+@route("POST", "/api/artist-photo-refresh")
 def post_artist_photo_refresh(req):
     name = library_artist(req)
     rel = artists.fetch_photo(name, force=True)
