@@ -128,7 +128,7 @@ On Android: Settings, Security, Encryption & credentials, Install a certificate,
 
 The board's certificate lasts 800 days, the most iOS accepts. Rerunning `install.sh` renews it a month before it expires, and the board status panel warns before that. It is also made again when the board's name or address changes. Use the `.local` name: a DHCP address may change between two installs.
 
-On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80. It also sets up the board as described in [Watchdogs](#watchdogs) and [SD card](#sd-card). Running it again changes nothing more.
+On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80. It also sets up the board as described in [Watchdogs](#watchdogs), [SD card](#sd-card) and [System updates](#system-updates). Running it again changes nothing more.
 
 ## Performance on the board
 
@@ -151,6 +151,10 @@ Measured on a BeagleBone Black:
 ## SD card
 
 SD cards wear out with writes. `tune-board.sh` keeps the system journal in memory (up to 32 MB, lost at reboot), sets swappiness to 10 so swap is used only when memory runs out, and mounts the root file system with `noatime` so that reading a file writes nothing. It edits `/etc/fstab` only when `noatime` is missing, and keeps the previous one as `/etc/fstab.before-tune`.
+
+## System updates
+
+`tune-board.sh` has Debian install its security fixes every morning around 6 am (`unattended-upgrades`). When one of them needs a restart, a new kernel for example, the board restarts at 4 am the next night, and only then. Playback stops during the minute it takes; the profiles are written to the card before the service stops. The log is in `/var/log/unattended-upgrades/`.
 
 ## Data safety
 
@@ -227,7 +231,7 @@ bundle.py       builds index.html, app.css and app.js; their names carry a versi
 csp.py          the Content-Security-Policy
 install.sh      board installer
 nginx-site.sh   the nginx site, written by install.sh
-tune-board.sh   board setup: unused web services off, fewer SD card writes, hardware watchdog
+tune-board.sh   board setup: unused web services off, fewer SD card writes, hardware watchdog, security updates
 e2e/            browser tests, run by e2e.sh
 dev.py          local development server
 ```

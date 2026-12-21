@@ -1,11 +1,12 @@
 #!/bin/sh
 # Sets up the board for BeagleMusic: turns off the web services that BeagleBone images start by default, writes less
-# to the SD card, and lets the hardware watchdog restart a frozen board. Safe to run again.
+# to the SD card, lets the hardware watchdog restart a frozen board, and installs security updates on its own.
+# Safe to run again.
 # Run on the board:  sudo sh tune-board.sh
 # To undo:  sudo systemctl enable --now cockpit.socket
 #           sudo mv /etc/nginx/default.disabled /etc/nginx/sites-enabled/default && sudo systemctl reload nginx
 #           sudo rm /etc/systemd/journald.conf.d/beaglemusic.conf /etc/systemd/system.conf.d/beaglemusic-watchdog.conf
-#           sudo rm /etc/sysctl.d/90-beaglemusic.conf, then reboot
+#           sudo rm /etc/sysctl.d/90-beaglemusic.conf /etc/apt/apt.conf.d/52beaglemusic-upgrades, then reboot
 set -e
 
 [ "$(id -u)" = "0" ] || { echo "Run:  sudo sh tune-board.sh"; exit 1; }
@@ -56,4 +57,19 @@ if [ -e /dev/watchdog ]; then
   systemctl daemon-reexec
   echo "  Hardware watchdog on (30 s)"
 fi
+
+# Debian's fixes install themselves every morning (apt-daily-upgrade.timer, around 6 am). Some, such as a new kernel,
+# only apply after a restart: the board restarts at 4 am the night after, and only then.
+command -v unattended-upgrade >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -q unattended-upgrades >/dev/null
+printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
+cat > /etc/apt/apt.conf.d/52beaglemusic-upgrades <<'EOF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+EOF
+systemctl enable -q --now apt-daily.timer apt-daily-upgrade.timer
+echo "  Security updates installed daily, restart at 4 am when one needs it"
+[ -e /var/run/reboot-required ] && echo "  An update already waits for a restart: sudo reboot, or wait for 4 am after the next update"
 echo "Done."
