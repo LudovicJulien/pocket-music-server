@@ -519,6 +519,18 @@ main{overscroll-behavior:contain;overflow-x:hidden}
 ::view-transition-group(hero){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.26s}
 ::view-transition-old(hero),::view-transition-new(hero){height:100%;object-fit:cover}
+/* a page swiped away shrinks into the card it was opened from, while its cover lands on the card's (see route()) */
+::view-transition-group(page){animation:none}
+::view-transition-old(page){transform-origin:0 0;animation:pgzoom .46s cubic-bezier(.32,.72,0,1) both}
+@keyframes pgzoom{55%{opacity:.12}to{transform:translate(var(--zx),var(--zy)) scale(var(--zk));opacity:0}}
+body.zooming #pgbg{opacity:0;transition:opacity .25s}
+/* the page behind, a copy kept from when it was left: still, dimmed, its card waiting for the cover */
+.under{position:absolute;z-index:0;overflow:hidden;background:var(--bg);pointer-events:none}
+.under>main{height:100%}
+.under::after{content:'';position:absolute;inset:0;background:#000;opacity:var(--dim,.4)}
+.under.go{transition:transform .3s cubic-bezier(.32,.72,0,1)}.under.go::after{transition:opacity .3s;transition-duration:inherit}
+.under *{animation:none!important;transition:none!important}
+.under .cv img{opacity:1}.under .cv::before{display:none!important}.under .ugone .cv{visibility:hidden}
 
 @media (pointer:coarse){
  .card .cv,.btn,.ib,.libcats a,.row,.mback{transition:transform .28s cubic-bezier(.34,1.56,.64,1),background-color .2s}
@@ -554,7 +566,7 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
 /* keep the text above the shadow of the cover */
 .dh>.cv+div,.hero-in>.cv+div{position:relative;z-index:1}
 /* Phone layout: black page, round glass back button, big title, search field, then a floating glass dock */
-#vback:empty,#vhead:empty{display:none}
+#vback:empty,#vhead:empty,.under .vb:empty,.under .vh:empty{display:none}
 .btns.duo{margin-bottom:20px}
 .btns.duo .btn{justify-content:center;min-width:150px;color:var(--accent);background:var(--bg2)}
 @media (hover:hover){.btns.duo .btn:hover{background:#2c2c2e}}
@@ -566,11 +578,11 @@ body[data-v=album]:not(.theme-off) .app::after{opacity:.35}
  /* a spacer rather than top padding: browsers disagree on whether sticky offsets start after the padding */
  main{padding:0 20px calc(var(--bar) + var(--tabs) + 28px)}
  main::before{content:'';display:block;height:calc(14px + var(--sat))}
- #vback{position:sticky;top:calc(8px + var(--sat));z-index:14;width:44px;height:44px;margin-bottom:16px}
+ #vback,.under .vb{position:sticky;top:calc(8px + var(--sat));z-index:14;width:44px;height:44px;margin-bottom:16px}
  .mback{display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border-radius:50%;color:#fff}
  .mback svg{font-size:24px;margin-left:-2px}.mback span{display:none}
  .vt{font-size:34px;line-height:1.12;margin-bottom:0;overflow-wrap:anywhere}
- #vhead{margin-bottom:14px}
+ #vhead,.under .vh{margin-bottom:14px}
  .msearch{margin-bottom:20px}
  body:not([data-v=albums]):not([data-v=artists]):not([data-v=songs]):not([data-v=favs]):not([data-v=playlists]):not([data-v=search]) .msearch{display:none}
  .msearch input{height:48px;border-radius:99px;background:var(--bg2);padding:0 16px 0 44px;font-size:17px!important;-webkit-appearance:none;appearance:none}
@@ -1085,7 +1097,27 @@ document.addEventListener('click',e=>{lastTap=performance.now();const c=e.target
 const inView=e=>{const b=e.getBoundingClientRect();return b.width>0&&b.bottom>0&&b.top<innerHeight&&b.right>0&&b.left<innerWidth};
 /* The back swipe of iOS slides the previous page in by itself: animating again would play the return twice.
    Elsewhere (Android, desktop) the browser says so with hasUAVisualTransition. */
-let uaSlid=false,swiped=false;
+let uaSlid=false,swiped=false,zoomS=0;
+/* A page left for a page with a back button is kept as a copy, shown behind that page while it is swiped away.
+   The copy has no ids, so that it is never found in place of the page itself. */
+const KEEP=VT&&matchMedia('(pointer:coarse)').matches,unders=new Map();let underEl=null;
+function keepUnder(h){const m=$('#main'),c=m.cloneNode(true),b=getComputedStyle($('#pgbg')),ms=$('.msearch',m),cs=$('.msearch',c);
+ if(cs)cs.style.display=getComputedStyle(ms).display;
+ $$('[id]',c).forEach(e=>{const k={vback:'vb',vhead:'vh',view:'vw'}[e.id];if(k)e.classList.add(k);e.removeAttribute('id')});
+ c.removeAttribute('id');c.removeAttribute('style');
+ /* a cover still named for a flight would make the next page change fail */
+ $$('[style]',c).forEach(e=>e.style.viewTransitionName='');
+ unders.delete(h);unders.set(h,{el:c,bg:+b.opacity>.5?b.backgroundColor:''});if(unders.size>6)unders.delete(unders.keys().next().value)}
+function showUnder(h,from){const u=unders.get(h),m=$('#main');if(!u||underEl)return;
+ const w=underEl=document.createElement('div');w.className='under';w.inert=true;w.setAttribute('aria-hidden','true');
+ Object.assign(w.style,{left:m.offsetLeft+'px',top:m.offsetTop+'px',width:m.offsetWidth+'px',height:m.offsetHeight+'px',backgroundColor:u.bg});
+ w.append(u.el);m.before(w);m.style.zIndex='1';
+ const memo=scrollMemo.get(h)||{};u.el.style.scrollBehavior='auto';u.el.scrollTop=memo.y||0;
+ $$('.shelf',u.el).forEach((e,i)=>{if(memo.x&&memo.x[i])e.scrollLeft=memo.x[i]});
+ $$('.ugone',u.el).forEach(e=>e.classList.remove('ugone'));
+ const cs=$$('a.card',u.el).filter(a=>a.getAttribute('href')===from),c=cs[cardIdx.get(from)||0]||cs[0];if(c)c.classList.add('ugone')}
+/* the look a page takes while it is swiped away by zooming, removed once it is gone or back */
+function unzoom(){if(underEl){underEl.remove();underEl=null}const m=$('#main');m.style.boxShadow=m.style.zIndex=m.style.borderRadius=m.style.backgroundColor=m.style.backgroundImage=m.style.viewTransitionName='';document.body.classList.remove('zooming')}
 /* One cover at a time flies between a card and its page. Naming another one releases the previous,
    and the end of an interrupted flight must not touch the one that replaced it. */
 let flight=null,flying=null;
@@ -1117,6 +1149,7 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  const hash=location.hash||'#home',prev=lastHash,main=$('#main');
  const key=name+'\u0001'+(name==='search'?'':rarg),changed=key!==lastKey;
  if(changed&&prev)scrollMemo.set(prev,{y:main.scrollTop,x:$$('#view .shelf').map(e=>e.scrollLeft),n:lz.map(l=>l.n)});
+ if(KEEP&&changed&&prev&&PARENT[name]&&!uaSlid&&navStack[navStack.length-2]!==hash.slice(1))keepUnder(prev);
  const dir=trackNav(hash.slice(1)||'home');lastHash=hash;
  const back=changed&&dir==='back',still=changed&&!!prev&&uaSlid,swipe=changed&&swiped;uaSlid=swiped=false;
  /* the entrance is for a first visit: played again, it reads as a flash */
@@ -1125,8 +1158,11 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  const opening=DETAIL.has(name)&&!back,closing=!opening&&DETAIL.has(hname(decodeURIComponent(prev.slice(1))));
  let src=null;
  if(VT&&changed&&prev&&!still){if(opening){const c=cardFor(hash);src=c&&$('.cv',c)}else if(closing)src=$('#view .dh>.cv')}
+ /* where the page and its cover are on screen when the finger lets go of a zoom swipe */
+ const zoom=swipe&&closing&&src&&zoomS?{s:zoomS,A:main.getBoundingClientRect(),C:src.getBoundingClientRect()}:null;zoomS=0;
+ if(zoom)main.style.viewTransitionName='page';
  const render=()=>{
-  if(changed){dockMin(false);main.style.transform='';document.body.classList.toggle('bgcut',!!src||swipe||still)}
+  if(changed){dockMin(false);main.style.transform='';unzoom();document.body.classList.toggle('bgcut',!!src||swipe||still)}
   const fn=V[name]||V.home,v=$('#view');
   /* a new search starts from the first part again */
   lzKeep=back?(scrollMemo.get(hash)||{}).n:changed||(name==='search'&&lastQ!==rarg)?null:lz.map(l=>l.n);lastQ=rarg;lz=[];
@@ -1143,7 +1179,11 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
    if(m)$$('#view .shelf').forEach((e,i)=>{if(m.x[i]){e.scrollLeft=m.x[i];cfDraw(e)}});
    if(!src&&!still&&!swipe&&!again){void v.offsetWidth;v.classList.add('enter')}}
   if(src){const c=opening?null:cardFor(prev),d=opening?$('#view .dh>.cv'):c&&$('.cv',c),ok=d&&inView(d);
-   if(ok&&c)c.classList.add('vt-hero');fly(ok?d:null)}};
+   if(ok&&c)c.classList.add('vt-hero');fly(ok?d:null);
+   /* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
+      or onto a smaller one in its place when the card is not on screen. */
+   if(zoom){const {s,A,C}=zoom,T=ok?d.getBoundingClientRect():{left:C.left+C.width*.2,top:C.top+C.width*.2,width:C.width*.6},k=T.width/C.width,r=document.documentElement.style;
+    r.setProperty('--zk',k);r.setProperty('--zx',(T.left-A.left-k*(C.left-A.left))/s+'px');r.setProperty('--zy',(T.top-A.top-k*(C.top-A.top))/s+'px')}}};
  const after=()=>{
  $$('[data-r]').forEach(a=>a.classList.toggle('on',a.dataset.r===(V[name]?name:'home')||(name==='album'&&a.dataset.r==='albums')||(name==='artist'&&a.dataset.r==='artists')||(name==='playlist'&&a.dataset.r==='playlists')||(a.dataset.r==='library'&&LIBV.has(name))));
  tinted=name==='album'&&shown.length?pageTint(shown[0]):null;
@@ -1859,7 +1899,20 @@ document.addEventListener('keydown',e=>{const tg=e.target.tagName;
  const sideways=e=>{if(e.closest('.row,[data-grip],input,textarea'))return true;
   for(let n=e;n&&n!==root;n=n.parentElement)if(n.scrollWidth>n.clientWidth+1&&/auto|scroll/.test(getComputedStyle(n).overflowX))return true;
   return false};
- const rest=()=>{const from=root.style.transform;root.style.transform='';if(from&&!matchMedia('(prefers-reduced-motion:reduce)').matches)root.animate([{transform:from},{transform:'none'}],{duration:240,easing:'cubic-bezier(.2,.8,.2,1)'})};
+ /* A page opened from a cover is swiped away by zooming, as it came: it shrinks and follows the finger,
+    then route() sends it back into its card. Other pages slide sideways, over the page behind that follows a little slower. */
+ const zoomable=()=>VT&&!!$('#view .dh>.cv');
+ const KICK=.3,under=p=>{if(underEl)underEl.style.setProperty('--dim',(.45*(1-p)).toFixed(3))},
+  kick=p=>{if(underEl)underEl.style.transform=p<1?`translateX(${(p-1)*KICK*innerWidth}px)`:''};
+ const look=(on,zoom)=>{if(!on){unzoom();return}
+  const b=getComputedStyle($('#pgbg')),tint=+b.opacity>.5;
+  root.style.backgroundColor=tint?b.backgroundColor:'var(--bg)';root.style.backgroundImage=tint?b.backgroundImage:'';document.body.classList.add('zooming');if(!zoom)root.style.boxShadow='-8px 0 32px rgba(0,0,0,.5)';
+  const bk=$('#vback .mback');if(bk)showUnder(depth>0&&navStack.length>1?'#'+navStack[navStack.length-2]:'#'+bk.dataset.back,lastHash)};
+ const rest=()=>{const from=root.style.transform,r=root.style.borderRadius||'0px';root.style.transform='';zoomS=0;
+  if(!from||matchMedia('(prefers-reduced-motion:reduce)').matches){look(false);return}
+  root.style.borderRadius='0px';document.body.classList.remove('zooming');
+  if(underEl){underEl.classList.add('go');under(0);if(underEl.style.transform)kick(0)}
+  root.animate([{transform:from,borderRadius:r},{transform:'none',borderRadius:'0px'}],{duration:r==='0px'?240:380,easing:'cubic-bezier(.32,.72,0,1)'}).finished.then(()=>{if(!root.style.transform)look(false)},()=>{})};
  const drop=()=>{const on=g&&g.mode==='x';g=null;if(on)rest()};
  root.addEventListener('touchstart',e=>{drop();const t=e.touches[0],edge=t.clientX<EDGE;
   if(e.touches.length!==1||menuEl||!$('#vback .mback')||(!edge&&sideways(e.target)))return;
@@ -1870,15 +1923,23 @@ document.addEventListener('keydown',e=>{const tg=e.target.tagName;
   const dx=e.touches[0].clientX-g.x,dy=e.touches[0].clientY-g.y;
   if(!g.mode){if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
    g.mode=!menuEl&&dx>0&&dx>Math.abs(dy)*1.2?'x':'y';if(g.mode==='y'&&!g.own){g=null;return}
-   if(g.mode==='x')g.x+=10}
+   if(g.mode==='x'){g.x+=10;g.zoom=zoomable();look(true,g.zoom);if(underEl)underEl.classList.remove('go')}}
   if(g.mode==='y'){root.scrollTo({top:g.top-dy,behavior:'instant'});return}
-  e.preventDefault();g.dx=Math.max(0,e.touches[0].clientX-g.x);root.style.transform=`translateX(${g.dx}px)`;
+  e.preventDefault();g.dx=Math.max(0,e.touches[0].clientX-g.x);
+  if(g.zoom){const p=Math.min(1,g.dx/innerWidth);g.s=1-.3*p;
+   root.style.transform=`translate(${g.dx*.5}px,${dy*.4}px) scale(${g.s})`;root.style.borderRadius=Math.min(40,g.dx*.5)+'px';under(p)}
+  else{const p=Math.min(1,g.dx/innerWidth);root.style.transform=`translateX(${g.dx}px)`;under(p);kick(p)}
   const a=g.dx>GO;if(a!==g.armed){g.armed=a;if(a)hap('soft')}},{passive:false});
- root.addEventListener('touchend',e=>{if(!g)return;const {mode,dx,own,t}=g;g=null;
+ root.addEventListener('touchend',e=>{if(!g)return;const {mode,dx,own,t,zoom,s}=g;g=null;
   if(!mode){if(own&&!e.defaultPrevented)e.target.click();return}
   if(mode!=='x')return;e.preventDefault();
   const b=$('#vback .mback');if(!b||!(dx>GO||(dx>24&&dx/(Date.now()-t)>.4))){rest();return}
-  swiped=true;b.click();
+  /* a sliding page leaves the screen before the page behind takes its place */
+  const go=()=>{swiped=true;zoomS=zoom?s:0;b.click()};
+  if(!zoom&&underEl&&!matchMedia('(prefers-reduced-motion:reduce)').matches){const from=root.style.transform,d=Math.round(Math.max(160,Math.min(320,(innerWidth-dx)*.9)));
+   root.style.transform=`translateX(${innerWidth}px)`;underEl.style.transitionDuration=d+'ms';underEl.classList.add('go');under(1);kick(1);
+   root.animate([{transform:from},{transform:root.style.transform}],{duration:d,easing:'cubic-bezier(.32,.72,0,1)'}).finished.then(go,go)}
+  else go();
   /* the history did not move: put the page back */
   setTimeout(()=>{if(swiped){swiped=false;rest()}},900)});
  root.addEventListener('touchcancel',drop)})();
