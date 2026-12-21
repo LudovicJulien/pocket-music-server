@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs check.sh on each commit about to be pushed, as committed: changes not yet committed do not count, since CI
+# will not see them. The push is refused when a check fails.
+# Turned on once per clone with:  git config core.hooksPath .githooks
+# Skipped for one push with:      git push --no-verify
+set -e
+root=$(git rev-parse --show-toplevel)
+while read -r _ sha _ _; do
+  case "$sha" in *[!0]*) ;; *) continue ;; esac  # a deleted branch has nothing to check
+  tmp=$(mktemp -d)
+  git -C "$root" archive "$sha" | tar -x -C "$tmp"
+  # a commit from before check.sh existed is checked with today's
+  [ -f "$tmp/check.sh" ] || cp "$root/check.sh" "$root/requirements-dev.txt" "$tmp/"
+  echo "Checking $(git -C "$root" log -1 --format='%h %s' "$sha") before pushing…"
+  if ! sh "$tmp/check.sh"; then
+    rm -rf "$tmp"
+    echo "Push refused: fix the problem above, commit, then push again."
+    exit 1
+  fi
+  rm -rf "$tmp"
+done

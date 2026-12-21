@@ -159,7 +159,7 @@ class Server:
         with open(os.path.join(self.base, "server.log"), encoding="utf-8", errors="replace") as f:
             return f.read()
 
-    def call(self, method, path, body=None, auth=False, raw=None, headers=None):
+    def call(self, method, path, body=None, *, auth=False, raw=None, headers=None):
         h = dict(headers or {})
         data = raw
         if body is not None:

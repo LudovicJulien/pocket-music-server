@@ -139,7 +139,7 @@ def candidates(artist, rows, weight, owned, why):
     return out
 
 
-def pick(cands, limit, per_key, used, longs, key=lambda v: v["artist"]):
+def pick(cands, limit, per_key, used, longs, *, key=lambda v: v["artist"]):
     """Best-scored videos, at most per_key per key and MAX_LONG_VIDEOS long ones overall (longs is a shared counter)."""
     picked, per = [], {}
     for _, v in sorted(cands.values(), key=lambda x: -x[0]):
