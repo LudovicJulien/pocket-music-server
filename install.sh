@@ -228,13 +228,24 @@ add_header X-Content-Type-Options nosniff always;
 add_header Referrer-Policy same-origin always;
 EOF
 
+# nginx 1.25.1 moved http2 from the listen line to a directive of its own, and warns about the old way
+NGINX_VERSION=$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')
+if printf '1.25.1\n%s\n' "$NGINX_VERSION" | sort -V -C; then
+  H2_LISTEN=""
+  H2_DIRECTIVE="http2 on;"
+else
+  H2_LISTEN=" http2"
+  H2_DIRECTIVE=""
+fi
+
 # Port 8888, so that the board's own pages on 80 and 8080 stay untouched.
 cat > /etc/nginx/sites-available/beaglemusic <<EOF
 server {
     listen 8888;
     listen [::]:8888;
-    listen 8443 ssl http2;
-    listen [::]:8443 ssl http2;
+    listen 8443 ssl$H2_LISTEN;
+    listen [::]:8443 ssl$H2_LISTEN;
+    $H2_DIRECTIVE
     ssl_certificate $TLS/server.crt;
     ssl_certificate_key $TLS/server.key;
     ssl_protocols TLSv1.2 TLSv1.3;
