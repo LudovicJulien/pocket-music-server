@@ -1,0 +1,115 @@
+/* Helpers, icons, the board's API and the library. */
+const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+/* Now Playing counts down, the bar at the bottom shows the length */
+const endT=(sel,d,t)=>sel==='#ntd'?'-'+fmt(d-t):fmt(d);
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const sess={get(k){try{return sessionStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}};
+const S=(d,x='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`;
+const F=d=>`<svg viewBox="0 0 24 24" fill="currentColor">${d}</svg>`;
+const ic={
+ play:F('<path d="M7 4.6v14.8c0 .8.9 1.3 1.6.8l11-7.4a1 1 0 0 0 0-1.6l-11-7.4C7.9 3.3 7 3.8 7 4.6z"/>'),
+ pause:F('<rect x="5.5" y="4" width="4.6" height="16" rx="1.3"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.3"/>'),
+ prev:F('<path d="M6 5h2.2v14H6zM20 5.7v12.6a.8.8 0 0 1-1.2.7L9 12.7a.8.8 0 0 1 0-1.4L18.8 5a.8.8 0 0 1 1.2.7z"/>'),
+ next:F('<path d="M15.8 5H18v14h-2.2zM4 5.7v12.6c0 .6.7 1 1.2.7L15 12.7a.8.8 0 0 0 0-1.4L5.2 5A.8.8 0 0 0 4 5.7z"/>'),
+ rw:F('<path d="M11.300 6.300v11.400c0 .7-.8 1.100-1.400.7l-8.200-5.700a.85.85 0 0 1 0-1.400l8.200-5.700c.6-.4 1.400 0 1.400.7zM22.600 6.300v11.400c0 .7-.8 1.100-1.400.7L13 12.700a.85.85 0 0 1 0-1.400l8.200-5.700c.6-.4 1.400 0 1.400.7z"/>'),
+ ff:F('<path d="M1.400 6.300v11.400c0 .7.8 1.100 1.400.7l8.200-5.700a.85.85 0 0 0 0-1.400L2.800 5.600c-.6-.4-1.400 0-1.400.7zM12.700 6.300v11.400c0 .7.8 1.100 1.400.7l8.200-5.700a.85.85 0 0 0 0-1.400l-8.200-5.700c-.6-.4-1.400 0-1.400.7z"/>'),
+ homeF:F('<path d="M10.900 3.300 4 9c-.6.5-1 1.200-1 2v8.200C3 20.200 3.800 21 4.800 21h4c.4 0 .7-.3.7-.7v-4.600c0-.4.3-.7.7-.7h3.600c.4 0 .7.3.7.7v4.600c0 .4.3.7.7.7h4c1 0 1.800-.8 1.800-1.800V11c0-.8-.4-1.500-1-2l-6.900-5.700a1.700 1.700 0 0 0-2.200 0z"/>'),
+ libF:F('<rect x="8" y="2" width="8" height="1.500" rx=".75"/><rect x="6" y="4.700" width="12" height="1.500" rx=".75"/><path fill-rule="evenodd" d="M7 7.500h10a2.500 2.500 0 0 1 2.500 2.500v9.500A2.500 2.500 0 0 1 17 22H7a2.500 2.500 0 0 1-2.500-2.500V10A2.500 2.500 0 0 1 7 7.500zm8.200 2.400-4.400.9c-.4.100-.7.400-.7.800v4.500a2 2 0 1 0 1.300 1.900v-4l3.100-.6v2.400a2 2 0 1 0 1.300 1.900v-7.100c0-.4-.3-.8-.6-.7z"/>'),
+ shuf:S('<path d="M3 7h3.5c2 0 3.3 1 4.4 3l2.2 4c1.1 2 2.4 3 4.4 3H21M3 17h3.5c1.3 0 2.3-.5 3.1-1.4M13.4 8.3C14.3 7.4 15.3 7 16.5 7H21M18.5 4.5 21 7l-2.5 2.5M18.5 14.5 21 17l-2.5 2.5"/>'),
+ rep:S('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M7 21l-3-3 3-3"/>'),
+ rep1:S('<path d="M4 11V9.5A3.5 3.5 0 0 1 7.5 6H20M17 3l3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H4M7 21l-3-3 3-3M11.5 10.5l1.3-.8v5"/>'),
+ heart:S('<path d="M12 20.3s-8-4.6-8-10.4A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8 2.3c0 5.8-8 10.4-8 10.4z"/>'),
+ queue:S('<path d="M4 6h16M4 12h16M4 18h8M16 15.5v5l4-2.5z"/>'),
+ ql:S('<path d="M9.500 6H20M9.500 12H20M9.500 18H20"/><path d="M4.800 6h.01M4.800 12h.01M4.800 18h.01" stroke-width="2.800"/>'),
+ vol:S('<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'),
+ volL:S('<path d="M8 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>'),
+ air:S('<path d="M7.200 17.300a7.800 7.800 0 1 1 9.600 0M9.300 14.300a4 4 0 1 1 5.400 0"/><path d="M12 14.800l4 5.700H8z" fill="currentColor"/>'),
+ down:S('<path d="M5 9l7 7 7-7"/>'),
+ home:S('<path d="M4 11l8-7 8 7v8.5a.5.5 0 0 1-.5.5H15v-6H9v6H4.5a.5.5 0 0 1-.5-.5z"/>'),
+ note:S('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+ disc:S('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/>'),
+ user:S('<circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-3.6 3.7-5.5 7.5-5.5s6.700 1.900 7.500 5.500"/>'),
+ plus:S('<path d="M12 5v14M5 12h14"/>'),
+ search:S('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+ trash:S('<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/>'),
+ more:F('<circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/>'),
+ list:S('<path d="M4 6h16M4 12h10M4 18h7M17.5 13.5v6M14.5 16.5h6"/>'),
+ minus:S('<path d="M5 12h14"/>'),
+ grip:S('<path d="M5 8h14M5 12h14M5 16h14"/>'),
+ x:S('<path d="M6 6l12 12M18 6L6 18"/>'),
+ pnext:S('<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 3.6v4.8L7.4 6z" fill="currentColor"/>'),
+ plast:S('<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 15.6v4.8L7.4 18z" fill="currentColor"/>'),
+ ext:S('<path d="M13.5 4.5H19.5V10.5M19 5l-8 8M17.5 14v3.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2H10"/>'),
+ inf:S('<path d="M6.5 8.5a3.5 3.5 0 1 0 0 7c4.5 0 6.5-7 11-7a3.5 3.5 0 1 1 0 7c-4.5 0-6.5-7-11-7z"/>'),
+ xf:S('<path d="M3 15c3-8 6-8 9 0s6 8 9 0"/><path d="M3 9c3 8 6 8 9 0s6-8 9 0" opacity=".5"/>'),
+ check:S('<path d="M5 12.5l4.5 4.5L19 7"/>'),
+ lib:S('<path d="M5 4v16M9.5 4v16M14 4.6l5 14.8"/>'),
+ back:S('<path d="M15 5l-7 7 7 7"/>'),
+ chev:S('<path d="M9 5l7 7-7 7"/>'),
+ edit:S('<path d="M5 19l1-4L16.500 4.500a2 2 0 0 1 3 3L9 18z"/>'),
+ warn:S('<path d="M12 4.500L2.800 19.500h18.400z"/><path d="M12 10v4.500M12 17.200v.3"/>')
+};
+$('#logo').innerHTML=ic.note;$('#ic-search').innerHTML=ic.search;$('#ic-search2').innerHTML=ic.search;
+const NAV=[['#home','Home','home'],['#songs','Songs','note'],['#favs','Favourites','heart'],['#albums','Albums','disc'],['#artists','Artists','user'],['#playlists','Playlists','list'],['#add','Add','plus']];
+$('#nav').innerHTML=NAV.map(n=>`<a href="${n[0]}" data-r="${n[0].slice(1)}">${ic[n[2]]}${n[1]}</a>`).join('');
+const TABS=[['#home','Home','homeF'],['#library','Library','libF'],['#add','Add','plus']];
+$('#tabbar').innerHTML=`<div class="tbp glass"><i class="ind" aria-hidden="true"></i>${TABS.map(n=>`<a href="${n[0]}" data-r="${n[0].slice(1)}">${ic[n[2]]}<span>${n[1]}</span></a>`).join('')}</div><div class="tbs glass"><a href="#search" data-r="search" aria-label="Search">${ic.search}</a></div>`;
+
+let lib=[],artistImg={},playlists=[],byId=new Map(),favs=new Set();
+let base=[],queue=[],qi=-1,shuffle=false,repeat=0,shown=[];
+let audio=$('#audio'),spare=null,vol=store.get('vol',.8),xf=null;
+/* iPhone ignores volume set from script: no crossfade there */
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.platform)&&navigator.maxTouchPoints>1);
+/* iOS ignores the volume set by a page, yet reads it back as if it had worked: testing is not enough there */
+const VOLOK=!IOS&&(()=>{try{const a=new Audio();a.volume=.5;return a.volume===.5}catch(e){return false}})();
+let xfade=VOLOK?(+store.get('xf',4)||0):0;
+const cur=()=>queue[qi]||null;
+/* latest file of a track: the board renames it when it normalises the volume */
+const fileOf=t=>(byId.get(t.id)||t).file;
+let errRetry='';
+
+
+const hue=s=>{let h=0;for(const c of String(s)){h=(h*31+c.charCodeAt(0))>>>0}return h%360};
+/* Pages are rebuilt on every visit. A cover that was already shown is kept, and put back as is: it neither loads, decodes
+   nor fades in again. watchImg() fills and uses this. */
+const kept=new Map(),KEPT_MAX=80;
+/* a cover that cannot load gives way to the colours behind it; the page's security policy rules out inline onerror */
+document.addEventListener('error',e=>{if(e.target.matches&&e.target.matches('img[data-opt]'))e.target.remove()},true);
+const pic=src=>`<img src="${esc(src)}" alt="" ${kept.has(src)?'class="ok known" decoding="sync"':'loading="lazy" decoding="async"'} data-opt>`;
+function cv(t,cls){const h=hue((t.title||'')+(t.artist||''));
+ const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
+ const src=cls==='sm'&&t.thumb?t.thumb:t.cover;
+ return `<div class="cv ${cls||''}" style="background:${bg}">${src?pic(src):`<span>${ic.note}</span>`}</div>`}
+function toast(m,tap){const e=$('#toast');e.textContent=m;e.onclick=tap||null;e.classList.toggle('tap',!!tap);e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),tap?8000:3200)}
+function av(name,cls){const im=(artistImg[name]||{}).image,h=hue(name||'?');
+ const ini=String(name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase()||'?';
+ const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
+ return `<div class="cv av ${cls||''}" style="background:${bg}"><b>${esc(ini)}</b>${im?pic(im):''}</div>`}
+const albumKey=t=>(t.artist||'')+'\u0001'+(t.album||t.title);
+function albumsOf(tr){const m=new Map();tr.forEach(t=>{const k=albumKey(t);if(!m.has(k))m.set(k,{key:k,name:t.album||t.title,artist:t.artist,tracks:[]});m.get(k).tracks.push(t)});return[...m.values()]}
+function artistsOf(tr){const m=new Map();tr.forEach(t=>{const k=t.artist||'Unknown artist';if(!m.has(k))m.set(k,{name:k,tracks:[]});m.get(k).tracks.push(t)});return[...m.values()]}
+const tintCache=new Map();
+function tintFor(t){const h=hue((t.title||'')+(t.artist||'')),fb=`hsl(${h} 62% 40%)`;
+ if(tintCache.has(t.id))return Promise.resolve(tintCache.get(t.id));
+ if(!t.cover)return Promise.resolve(fb);
+ return new Promise(res=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.drawImage(im,0,0,8,8);const d=x.getImageData(0,0,8,8).data;let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
+  const col=`rgb(${Math.round(r/n*.8)},${Math.round(g/n*.8)},${Math.round(b/n*.8)})`;tintCache.set(t.id,col);res(col)}catch(e){res(fb)}};im.onerror=()=>res(fb);im.src=t.cover})}
+
+
+let libRaw='';
+function setLib(d){lib=(d.tracks||[]).filter(t=>t&&t.id&&t.file);artistImg=d.artists||{};playlists=Array.isArray(d.playlists)?d.playlists.filter(p=>p&&p.id):[];
+ byId=new Map(lib.map(t=>[t.id,t]));
+ const total=lib.reduce((a,t)=>a+(t.duration||0),0);
+ $('#foot').textContent=lib.length?`${lib.length} song${lib.length===1?'':'s'} · ${Math.round(total/60)} min`:'';
+}
+/* true when the library changed; when the board cannot be reached, the last known one stays */
+async function loadLib(){
+ try{const r=await fetch('library.json',{cache:'no-cache'});if(!r.ok)return false;const d=await r.json(),raw=JSON.stringify(d);
+  if(raw===libRaw)return false;setLib(d);libRaw=raw;store.set('bm_lib',d);return true}catch(e){return false}
+}
+async function api(p,o){o=o||{};const h=Object.assign({},o.headers||{});const pw=sess.get('pw');if(pw)h['X-Password']=pw;
+ const r=await fetch('api/'+p,Object.assign({},o,{headers:h}));let d={};try{d=await r.json()}catch(e){}
+ if(!r.ok){if(r.status===403)sess.set('pw','');throw new Error(d.error||('Error '+r.status))}return d}

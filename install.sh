@@ -178,7 +178,7 @@ WantedBy=timers.target
 EOF
 
 # An nginx location with an add_header of its own drops those of the server: each one includes this file.
-# The policy only lets the page's own script run, recognised by its hash.
+# The policy only lets the board's own scripts run (app.js), and inline ones by their hash.
 mkdir -p /etc/nginx/snippets
 cat > /etc/nginx/snippets/beaglemusic-headers.conf <<EOF
 add_header Content-Security-Policy "$(python3 "$HERE/csp.py" "$HERE/site/index.html")" always;
@@ -238,6 +238,11 @@ server {
         include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "public, max-age=604800";
     }
+    # app.css and app.js are named with a version that changes with their content (see bundle.py)
+    location ~ ^/app\.(css|js)$ {
+        include /etc/nginx/snippets/beaglemusic-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
     location = /index.html {
         include /etc/nginx/snippets/beaglemusic-headers.conf;
         add_header Cache-Control "no-cache";
@@ -252,11 +257,13 @@ rm -f /etc/nginx/sites-enabled/monsite /etc/nginx/sites-available/monsite
 ln -sf /etc/nginx/sites-available/beaglemusic /etc/nginx/sites-enabled/beaglemusic
 
 nginx -t
-# The page goes in with the policy that holds its hash: with the previous one, its script would be blocked.
-cp "$HERE/site/index.html" "$SITE/"
-# nginx serves this file as is (gzip_static): compressing on every visit cost 63 ms of CPU on the board.
-gzip -9 -k -f "$SITE/index.html"
-chown "$USER_NAME":"$USER_NAME" "$SITE/index.html" "$SITE/index.html.gz"
+# The page is put together from site/css and site/js into index.html, app.css and app.js.
+python3 "$HERE/bundle.py" "$HERE/site" "$SITE"
+# nginx serves these files as they are (gzip_static): compressing on every visit cost 63 ms of CPU on the board.
+for f in index.html app.css app.js; do
+  gzip -9 -k -f "$SITE/$f"
+  chown "$USER_NAME":"$USER_NAME" "$SITE/$f" "$SITE/$f.gz"
+done
 systemctl reload-or-restart nginx
 systemctl daemon-reload
 systemctl enable beaglemusic >/dev/null 2>&1

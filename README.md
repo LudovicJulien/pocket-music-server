@@ -50,7 +50,7 @@ The installer:
 - installs the official Node build into `/opt/beaglemusic/node` when the system Node is older than what yt-dlp requires (22 today), after checking its SHA-256;
 - sets up the `beaglemusic` systemd service, a weekly yt-dlp update (Mondays around 4 am), and nginx on port 8888. Ports 80 and 8080 are left alone.
 
-Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing `site/index.html`: nginx serves a pre-compressed copy of the page that the installer regenerates.
+Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing the page in `site/`: the installer builds it again (`bundle.py`) and pre-compresses it for nginx.
 
 `sudo apt install ffmpeg` adds square covers, thumbnails and equal volume.
 
@@ -106,7 +106,7 @@ Same page and same service, without the board. Useful to work on the page or try
 2. Run `python dev.py` (or double-click `dev.bat` on Windows).
 3. Open `http://localhost:8888`. The password is `dev`.
 
-`site/index.html` is read on every reload. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
+The page is put together from `site/` on every reload, so edits show up at once. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
 
 ## Code layout
 
@@ -137,7 +137,12 @@ server/beaglemusic/
     media.py      square covers, thumbnails and loudness normalisation with ffmpeg
     health.py     the board status panel
     backups.py    daily backups and recovery
-site/index.html the whole web app (HTML, CSS and JavaScript in one file)
+site/           the web app
+  index.html    the HTML
+  css/          the styles, joined into app.css in the order of their names
+  js/           the script, joined into app.js the same way and sharing one scope, as one file would
+bundle.py       builds index.html, app.css and app.js; their names carry a version, so phones keep them until they change
+csp.py          the Content-Security-Policy
 install.sh      board installer
 tune-board.sh   turns off the image's unused web services
 dev.py          local development server

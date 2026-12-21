@@ -3,7 +3,8 @@
 
     python dev.py        ->  http://localhost:8888      password: dev
 
-index.html is served straight from site/, so edits show up on reload. Music, covers and profiles go to dev/.
+The page is built from site/ on every request (see bundle.py), so edits show up on reload.
+Music, covers and profiles go to dev/.
 Searching and downloading for real need  pip install -U yt-dlp  and Node 22+.
 Optional YouTube API key:  YOUTUBE_API_KEY=... python dev.py
 """
@@ -22,6 +23,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import bundle
 import csp
 
 ROOT = Path(__file__).resolve().parent
@@ -30,7 +32,14 @@ DEV = ROOT / "dev"
 WWW = DEV / "www"
 PORT = int(os.environ.get("PORT", "8888"))
 API_PORT = 8890
-FROM_SITE = {"index.html", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
+BUILT = {"index.html": bundle.page, "app.css": bundle.app_css, "app.js": bundle.app_js}
+# named here: on Windows, mimetypes reads the registry, which may call a .js file text/plain
+BUILT_TYPES = {
+    "index.html": "text/html; charset=utf-8",
+    "app.css": "text/css; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+}
+FROM_SITE = {"manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
 
 
 def prepare():
@@ -104,6 +113,8 @@ class Front(BaseHTTPRequestHandler):
         if self.path.startswith("/api/"):
             return self.proxy()
         rel = urllib.parse.unquote(urllib.parse.urlparse(self.path).path).lstrip("/") or "index.html"
+        if rel in BUILT:
+            return self.built(rel)
         base = SITE if rel in FROM_SITE or rel.startswith("splash/") else WWW
         path = (base / rel).resolve()
         if base.resolve() not in path.parents or not path.is_file():
@@ -113,13 +124,7 @@ class Front(BaseHTTPRequestHandler):
         if path.suffix in (".html", ".webmanifest", ".json"):
             content_type += "; charset=utf-8"
         modified = email.utils.formatdate(path.stat().st_mtime, usegmt=True)
-        extra = [
-            ("Content-Security-Policy", csp.policy((SITE / "index.html").read_text(encoding="utf-8"))),
-            ("X-Content-Type-Options", "nosniff"),
-            ("Accept-Ranges", "bytes"),
-            ("Cache-Control", "no-cache"),
-            ("Last-Modified", modified),
-        ]
+        extra = [*self.common(modified), ("Accept-Ranges", "bytes")]
         code = 200
         ranges = self.headers.get("Range")
         if ranges and ranges.startswith("bytes="):
@@ -128,6 +133,22 @@ class Front(BaseHTTPRequestHandler):
             extra.append(("Content-Range", f"bytes {start}-{end}/{len(data)}"))
             code, data = 206, data[start : end + 1]
         self.reply(code, data, content_type, extra)
+
+    def common(self, modified):
+        return [
+            ("Content-Security-Policy", csp.policy(bundle.page(str(SITE)))),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Cache-Control", "no-cache"),
+            ("Last-Modified", modified),
+        ]
+
+    def built(self, rel):
+        """index.html, app.css or app.js put together from the parts in site/. The page takes the date of the newest
+        part, so that checkUpdate() notices a change in any of them."""
+        parts = [SITE / "index.html", *SITE.glob("css/*.css"), *SITE.glob("js/*.js")]
+        modified = email.utils.formatdate(max(p.stat().st_mtime for p in parts), usegmt=True)
+        text = BUILT[rel](str(SITE))
+        self.reply(200, text.encode(), BUILT_TYPES[rel], self.common(modified))
 
     do_HEAD = do_GET
 

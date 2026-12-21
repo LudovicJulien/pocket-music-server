@@ -1,6 +1,7 @@
 """The Content-Security-Policy of the page, shared by install.sh, dev.py and the tests.
 
-Only the script of index.html may run. The policy holds its hash: compute it again whenever the page changes.
+Only the page's own scripts may run: files from the board, and inline scripts by their hash, so compute the policy
+again whenever an inline script changes. The page has none today: its script is app.js, see bundle.py.
 Usage: python3 csp.py site/index.html
 """
 
@@ -19,8 +20,8 @@ def policy(html):
     return "; ".join(
         (
             "default-src 'none'",
-            f"script-src {hashes}",
-            "style-src 'unsafe-inline'",
+            f"script-src 'self' {hashes}".rstrip(),
+            "style-src 'self' 'unsafe-inline'",
             # search results and suggestions show YouTube thumbnails, the Deezer lookup shows its cover
             "img-src 'self' data: blob: https://i.ytimg.com https://*.dzcdn.net https://*.deezer.com",
             "media-src 'self' blob:",

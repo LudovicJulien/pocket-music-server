@@ -13,6 +13,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "server"), ROOT]
 
+import bundle  # noqa: E402
 import csp  # noqa: E402
 
 from beaglemusic import api  # noqa: E402
@@ -23,20 +24,37 @@ from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, yt
 
 
 class PagePolicyTest(unittest.TestCase):
-    """What the Content-Security-Policy would block in index.html."""
+    """What the Content-Security-Policy would block in the page, and how the page is put together."""
 
     def setUp(self):
-        with open(os.path.join(ROOT, "site", "index.html"), encoding="utf-8", newline="") as f:
-            self.html = f.read()
+        self.site = os.path.join(ROOT, "site")
+        self.html = bundle.page(self.site)
 
-    def test_the_only_script_is_the_one_the_policy_allows(self):
+    def test_the_only_script_is_app_js_from_the_board(self):
         self.assertEqual(self.html.count("<script"), 1)
-        rules = csp.policy(self.html)
-        self.assertEqual(rules.count("'sha256-"), 1)
-        self.assertNotEqual(rules, csp.policy(self.html.replace("</script>", " </script>")))
+        self.assertRegex(self.html, r'<script src="app\.js\?v=[0-9a-f]{12}"></script>')
+        self.assertIn("script-src 'self';", csp.policy(self.html))
+        self.assertIn("style-src 'self' ", csp.policy(self.html))
+        # an inline script would only run with its hash in the policy
+        inline = csp.policy(self.html.replace("</body>", "<script>go()</script></body>"))
+        self.assertEqual(inline.count("'sha256-"), 1)
 
     def test_the_page_has_no_inline_handlers(self):
         self.assertNotRegex(self.html, r"<[a-z][^>]*\son[a-z]+=[\"']")
+
+    def test_the_files_are_named_after_their_content(self):
+        css, js = bundle.app_css(self.site), bundle.app_js(self.site)
+        self.assertIn(f'href="app.css?v={bundle.version(css)}"', self.html)
+        self.assertNotEqual(bundle.page(self.site, js=js + ";"), self.html)
+        # the parts share one scope, as the page's single script did
+        self.assertTrue(js.startswith("(()=>{\n'use strict';\n") and js.endswith("})();\n"))
+        self.assertIn("function route(", js)
+
+    def test_build_writes_the_three_files(self):
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out)
+        bundle.build(self.site, out)
+        self.assertEqual(sorted(os.listdir(out)), ["app.css", "app.js", "index.html"])
 
 
 class ProfileWritesTest(unittest.TestCase):

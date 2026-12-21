@@ -1,0 +1,151 @@
+/* Bottom sheets, menus, dialogs, editors and photo uploads. */
+/* bottom sheets slide out, and can be pulled down to close */
+function leave(w){if(!MQ.matches&&!w.matches('.ctx')){w.remove();return}w.classList.add('out');w.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));setTimeout(()=>w.remove(),240)}
+function pullable(w){const b=$('.menu,.mdl-box',w),bg=$('.menu-bg,.mdl-bg',w);let g=null;
+ b.addEventListener('touchstart',e=>{g=null;if(!MQ.matches||e.touches.length!==1||b.scrollTop>0||e.target.closest('input:not([type=radio]),textarea'))return;
+  for(let n=e.target;n!==b;n=n.parentElement)if(n.scrollTop>0)return;
+  g={x:e.touches[0].clientX,y:e.touches[0].clientY,t:Date.now(),on:false,d:0}},{passive:true});
+ b.addEventListener('touchmove',e=>{if(!g)return;const dx=e.touches[0].clientX-g.x,dy=e.touches[0].clientY-g.y;
+  if(!g.on){if(Math.abs(dx)<8&&Math.abs(dy)<8)return;if(dy<=Math.abs(dx)){g=null;return}g.on=true;b.classList.add('pull')}
+  e.preventDefault();g.d=Math.max(0,dy);b.style.transform=`translateY(${g.d}px)`},{passive:false});
+ const end=()=>{if(!g)return;const {on,d,t}=g;g=null;if(!on)return;b.classList.remove('pull');void b.offsetHeight;if(d>90||(d>30&&d/(Date.now()-t)>.5))bg.click();else b.style.transform=''};
+ b.addEventListener('touchend',end);b.addEventListener('touchcancel',end)}
+function closeMenu(){if(menuEl){leave(menuEl);menuEl=null}$$('.more.open').forEach(b=>b.classList.remove('open'))}
+function openMenu(tid,rect,ctx){const t=byId.get(tid);if(!t)return;closeMenu();ctx=ctx||{};
+ /* the most used actions sit in a row at the top; the menu of the playing title only has the two links */
+ const nav=[['artist','Artist',ic.user],['album','Album',ic.disc]],from=cur()?queueFrom():'';
+ const top=ctx.nav?[]:[['fav','Favourite',ic.heart,favs.has(t.id)?'on':''],...nav];
+ const it=ctx.nav?[['album','Go to album',ic.disc],['artist','Go to artist',ic.user]]:[['pl','Add to a playlist…',ic.list],['next','Play next',ic.pnext],['last','Play last',ic.plast,'',from&&'After '+from]];
+ if(ctx.pl)it.push(['unpl','Remove from this playlist',ic.minus]);
+ if(!ctx.nav&&t.url)it.push(['src','Open on YouTube',ic.ext]);
+ if(!ctx.nav)it.push(['edit','Edit info…',ic.edit],['sep'],['del','Delete song…',ic.trash,'danger']);
+ const btn=x=>x[0]==='sep'?'<div class="sep" role="separator"></div>':`<button type="button" ${x[0]==='fav'?`role="menuitemcheckbox" aria-checked="${favs.has(t.id)}"`:'role="menuitem"'} class="${x[3]||''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}${x[4]?`<small>${esc(x[4])}</small>`:''}</span></button>`;
+ const w=document.createElement('div');w.className='menuw ctx';
+ w.innerHTML=`<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${esc(t.title)}">${top.length?`<div class="mtop" role="none">${top.map(btn).join('')}</div>`:''}${it.map(btn).join('')}</div>`;
+ document.body.appendChild(w);menuEl=w;const m=$('.menu',w);
+ /* under the button when there is room, else above it, else as low as it fits; it grows from the button */
+ const vw=innerWidth,vh=innerHeight,mw=m.offsetWidth,mh=m.offsetHeight,cx=(rect.left+rect.right)/2,x=Math.max(12,Math.min(ctx.nav?rect.left:rect.right-mw,vw-mw-12));
+ let y=rect.bottom+6;if(y+mh>vh-20)y=rect.top-mh-6>=60?rect.top-mh-6:vh-mh-20;
+ m.style.left=x+'px';m.style.top=`max(calc(var(--sat) + 8px),${y}px)`;
+ m.style.transformOrigin=`${Math.max(0,Math.min(mw,cx-x))}px ${Math.max(0,Math.min(mh,(rect.top+rect.bottom)/2-m.offsetTop))}px`;
+ $('.menu-bg',w).onclick=closeMenu;
+ m.addEventListener('click',e=>{const b=e.target.closest('[data-mi]');if(!b)return;const a=b.dataset.mi;closeMenu();menuAction(a,t,ctx)});
+ m.addEventListener('keydown',e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;e.preventDefault();const bs=$$('button',m),k=bs.indexOf(document.activeElement);bs[(k+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()});
+ const f=TOUCH?m:$('button',m);m.tabIndex=-1;f&&f.focus({preventScroll:true})}
+function openChoice(title,items,rect,pick){closeMenu();
+ const w=document.createElement('div');w.className='menuw';
+ w.innerHTML=`<div class="menu-bg"></div><div class="menu" role="menu" aria-label="${esc(title)}"><div class="mh"><div><div class="t">${esc(title)}</div></div></div>${items.map(x=>`<button type="button" role="menuitemradio" aria-checked="${!!x.on}" data-ci="${esc(x.id)}">${x.on?ic.check:'<span class="ph"></span>'}<span>${esc(x.label)}</span></button>`).join('')}</div>`;
+ document.body.appendChild(w);menuEl=w;pullable(w);const m=$('.menu',w);
+ if(!MQ.matches){const vw=innerWidth,vh=innerHeight,mw=m.offsetWidth,mh=m.offsetHeight;
+  let x=rect.right-mw,y=rect.bottom+6;if(x<8)x=8;if(x+mw>vw-8)x=vw-mw-8;if(y+mh>vh-8)y=Math.max(8,rect.top-mh-6);
+  m.style.left=x+'px';m.style.top=y+'px'}
+ $('.menu-bg',w).onclick=closeMenu;
+ m.addEventListener('click',e=>{const b=e.target.closest('[data-ci]');if(!b)return;closeMenu();pick(b.dataset.ci)});
+ m.addEventListener('keydown',e=>{if(e.key!=='ArrowDown'&&e.key!=='ArrowUp')return;e.preventDefault();const bs=$$('button',m),k=bs.indexOf(document.activeElement);bs[(k+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()});
+ const f=TOUCH?m:$('[aria-checked=true]',m)||$('button',m);m.tabIndex=-1;f&&f.focus({preventScroll:true})}
+function xfMenu(btn){openChoice('Crossfade',[0,2,4,6,8,12].map(n=>({id:String(n),label:n?n+' seconds':'Off',on:xfade===n})),btn.getBoundingClientRect(),id=>{
+ xfade=+id;store.set('xf',xfade);xfCancel();xfUi();toast(xfade?'Crossfade: '+xfade+' s':'Crossfade off')})}
+function xfUi(){['#xfbtn','#np-xf'].forEach(s=>{const b=$(s);b.classList.toggle('on',xfade>0);b.title=xfade?'Crossfade: '+xfade+' s':'Crossfade: off'})}
+async function menuAction(a,t,ctx){
+ if(a==='pl')return pickPlaylist(t);
+ if(a==='next')return playNext(t);
+ if(a==='last')return playLast(t);
+ if(a==='fav')return toggleFav(t.id);
+ if(a==='src'){window.open(t.url,'_blank','noopener');return}
+ if(a==='artist'){npSet(false);location.hash='#artist/'+encodeURIComponent(t.artist||'Unknown artist');return}
+ if(a==='album'){npSet(false);location.hash='#album/'+encodeURIComponent(albumKey(t));return}
+ if(a==='unpl')return adminDo(async()=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'remove',id:ctx.pl,track:t.id})});await loadLib();rerender();toast('Removed from the playlist')});
+ if(a==='edit')return editTrack(t);
+ if(a==='del')return confirmDelete(t)}
+
+async function dropPl(pid,from,to){const p=playlists.find(x=>x.id===pid);if(!p)return;
+ const ids=pTracks(p).map(t=>t.id),[m]=ids.splice(from,1);ids.splice(to,0,m);p.tracks=ids;rerender();
+ try{await adminDo(async()=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'reorder',id:pid,tracks:ids})})})}catch(e){}
+ await loadLib();rerender()}
+
+
+function editTrack(t){const st={cover:'',aid:0,aname:''};
+ const opts=(id,vals)=>`<datalist id="${id}">${[...new Set(vals.filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
+ modal({title:'Edit info',
+  html:`<p class="mdl-sub">Songs with the same artist and the same album name are grouped into one album.</p>
+  <label for="et-title">Title</label><input id="et-title" type="text" maxlength="200" value="${esc(t.title)}" autocomplete="off">
+  <label for="et-artist" style="margin-top:12px">Artist</label><input id="et-artist" type="text" maxlength="120" value="${esc(t.artist)}" list="et-arts" autocomplete="off">${opts('et-arts',lib.map(x=>x.artist))}
+  <label for="et-album" style="margin-top:12px">Album</label><input id="et-album" type="text" maxlength="200" value="${esc(t.album||'')}" list="et-albs" placeholder="Leave empty to list it as its own album" autocomplete="off">${opts('et-albs',lib.map(x=>x.album))}
+  <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><button type="button" class="btn" id="et-dz">${ic.search}Search Deezer</button><span class="note" id="et-dzs" style="margin:0"></span></div>
+  <label id="et-cvw" style="display:none;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="et-cv" checked><img id="et-cvi" alt="" width="48" height="48" style="border-radius:6px"><span>Use the Deezer cover</span></label>${pwField()}`,
+  actions:[{label:'Cancel',cancel:true},{label:'Save',cls:'pri',primary:true}],
+  setup:box=>{const b=$('#et-dz',box),msg=$('#et-dzs',box);
+   b.onclick=()=>adminDo(async()=>{b.disabled=true;msg.textContent='Searching…';
+    try{const q=new URLSearchParams({id:t.id,artist:$('#et-artist',box).value.trim(),title:$('#et-title',box).value.trim()});
+     const r=await api('lookup?'+q);$('#et-artist',box).value=r.artist;$('#et-album',box).value=r.album;$('#et-title',box).value=r.title;
+     msg.textContent='Found: '+r.album;st.cover=r.cover_url||'';st.aid=r.artist_id||0;st.aname=r.artist;$('#et-cvw',box).style.display=st.cover?'flex':'none';if(st.cover)$('#et-cvi',box).src=st.cover}
+    catch(e){msg.textContent=e.message}finally{b.disabled=false}})},
+  submit:box=>withAdmin(box,async()=>{const body={id:t.id,title:$('#et-title',box).value.trim(),artist:$('#et-artist',box).value.trim(),album:$('#et-album',box).value.trim()};
+   if(!body.title||!body.artist)throw new Error('Title and artist can’t be empty.');
+   if(st.cover&&$('#et-cv',box).checked)body.cover_url=st.cover;
+   if(st.aid&&body.artist===st.aname)body.artist_id=st.aid;
+   return (await api('track',{method:'POST',headers:JH,body:JSON.stringify(body)})).track})
+ }).then(async r=>{if(!r||!r.id)return;await loadLib();rerender();toast('Info saved')})}
+
+
+async function confirmDelete(t){
+ const ok=await modal({danger:true,icon:ic.warn,title:'Delete this song?',
+  html:`<p>“<b>${esc(t.title)}</b>” by ${esc(t.artist)} will be removed from the library and from every playlist.</p><p class="note">It stays in the trash for 7 days, at the bottom of the Add page. It may go sooner if the board runs out of space.</p>`,
+  actions:[{label:'Cancel',cancel:true,focus:true},{label:'Delete',cls:'red',primary:true}],
+  submit:()=>api('track?id='+encodeURIComponent(t.id),{method:'DELETE'})});
+ if(ok){const fav=favs.has(t.id);purge(t.id);toast('Song deleted. Tap to undo',()=>untrash(ok.trash,fav));await loadLib();rerender()}}
+async function untrash(id,fav){try{const d=await api('trash',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'restore',id})});
+  if(fav){favs.add(d.track.id);pdSave()}toast('“'+d.track.title+'” is back');await loadLib();rerender()}catch(e){toast(e.message)}}
+async function loadTrash(){const el=$('#trash');if(!el)return;let L;try{L=(await api('trash')).tracks}catch(e){return}
+ el.hidden=!L.length;$('#trashl').innerHTML=L.map(x=>`<div class="sr tr"><div class="m"><div><b>${esc(x.title)}</b></div><div class="note" style="margin:0">${esc(x.artist)} · ${x.days_left} day${x.days_left===1?'':'s'} left</div></div><button type="button" class="btn" data-untrash="${esc(x.id)}">Restore</button></div>`).join('');
+ $$('[data-untrash]',el).forEach(b=>b.onclick=()=>{b.disabled=true;untrash(b.dataset.untrash).then(loadTrash)})}
+async function confirmDeletePlaylist(p){
+ const ok=await modal({danger:true,icon:ic.warn,title:'Delete this playlist?',
+  html:`<p>The playlist “<b>${esc(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>${pwField()}`,
+  actions:[{label:'Cancel',cancel:true,focus:!!sess.get('pw')},{label:'Delete playlist',cls:'red',primary:true}],
+  submit:box=>withAdmin(box,async()=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'delete',id:p.id})});return true})});
+ if(ok){toast('Playlist deleted');await loadLib();if(location.hash==='#playlists')rerender();else location.hash='#playlists'}}
+
+
+function pickPlaylist(t){
+ modal({title:'Add to a playlist',html:`<p class="mdl-sub">${esc(t.title)} · ${esc(t.artist)}</p><div class="pick"><button type="button" class="pickrow" data-new><div class="cv sm plus"><span>${ic.plus}</span></div><span class="pn">New playlist…</span></button>${playlists.map(p=>`<button type="button" class="pickrow" data-pid="${esc(p.id)}">${plcv(p,'sm')}<span class="pn">${esc(p.name)}<small>${pTracks(p).length} song${pTracks(p).length===1?'':'s'}</small></span>${p.tracks.includes(t.id)?`<span class="ck">${ic.check}</span>`:''}</button>`).join('')}</div>`,
+  actions:[{label:'Close',cancel:true}],
+  setup:(box,close)=>box.addEventListener('click',e=>{const b=e.target.closest('[data-pid],[data-new]');if(!b)return;close(null);
+   if(b.hasAttribute('data-new')){editPlaylist(null,t);return}
+   adminDo(async()=>{const r=await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'add',id:b.dataset.pid,track:t.id})});await loadLib();
+    toast(r.added?`Added to “${r.playlist.name}”`:`Already in “${r.playlist.name}”`);if(/^#playlist\//.test(location.hash))rerender()})})})}
+function editPlaylist(p,thenAdd){
+ const st={image:p?p.image:PRESETS[0],file:null,url:''};
+ modal({title:p?'Edit playlist':'New playlist',
+  html:`<label for="plname">Name</label><input id="plname" type="text" maxlength="60" placeholder="My playlist" value="${esc(p?p.name:'')}" autocomplete="off"${p?'':' autofocus'}>
+  <div class="lbl" style="margin-top:14px">Image</div>
+  <div class="plimg"><div class="pprev" id="pprev"></div><div class="pside"><div class="presets" id="presets">${PRESETS.map((x,i)=>`<button type="button" data-ps="${x}" aria-label="Image ${i+1}"><img src="${x}" alt=""></button>`).join('')}</div><div class="upl"><button type="button" class="btn" id="plup">${ic.plus}From my device</button><input type="file" id="plfile" accept="image/*" hidden></div></div></div>${pwField()}`,
+  actions:[{label:'Cancel',cancel:true},{label:p?'Save':'Create',cls:'pri',primary:true}],
+  setup:box=>{const draw=()=>{$('#pprev',box).innerHTML=plcv({name:$('#plname',box).value||'?',image:st.url||st.image,tracks:p?p.tracks:[]});
+    $$('[data-ps]',box).forEach(b=>b.classList.toggle('on',!st.file&&b.dataset.ps===st.image))};draw();
+   $('#plname',box).addEventListener('input',()=>{if(!st.url&&!st.image)draw()});
+   $('#presets',box).addEventListener('click',e=>{const b=e.target.closest('[data-ps]');if(!b)return;st.image=b.dataset.ps;st.file=null;st.url='';draw()});
+   $('#plup',box).onclick=()=>$('#plfile',box).click();
+   $('#plfile',box).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await shrink(f,600,true);st.file=b;st.url=URL.createObjectURL(b);draw()}catch(er){$('.mdl-err',box).textContent=er.message}}},
+  submit:box=>withAdmin(box,async()=>{const name=$('#plname',box).value.trim();if(!name)throw new Error('Give the playlist a name.');let pl;
+   if(!p){pl=(await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'create',name,image:st.file?'':st.image})})).playlist}
+   else{const body={action:'update',id:p.id,name};if(!st.file&&st.image!==p.image)body.image=st.image;pl=(await api('playlists',{method:'POST',headers:JH,body:JSON.stringify(body)})).playlist}
+   if(st.file)await api('playlist-image?id='+encodeURIComponent(pl.id),{method:'POST',headers:{'Content-Type':'image/jpeg'},body:st.file});
+   if(thenAdd)await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'add',id:pl.id,track:thenAdd.id})});
+   return {playlist:pl}})
+ }).then(async r=>{if(!r||!r.playlist)return;await loadLib();
+  if(thenAdd){toast(`Added to “${r.playlist.name}”`);if(/^#playlist/.test(location.hash))rerender()}
+  else if(!p)location.hash='#playlist/'+encodeURIComponent(r.playlist.id);
+  else{toast('Playlist saved');rerender()}})}
+
+/* shrunk in the browser (800 px JPEG) before upload */
+let artTarget='';
+function shrink(file,max,square){max=max||800;return new Promise((ok,ko)=>{const u=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{let sx=0,sy=0,sw=im.width,sh=im.height;if(square){const m=Math.min(sw,sh);sx=(sw-m)/2;sy=(sh-m)/2;sw=sh=m}
+  const k=Math.min(1,max/Math.max(sw,sh)),c=document.createElement('canvas');c.width=Math.round(sw*k);c.height=Math.round(sh*k);
+  c.getContext('2d').drawImage(im,sx,sy,sw,sh,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):ko(new Error('Can’t read this image')),'image/jpeg',.88)};
+ im.onerror=()=>{URL.revokeObjectURL(u);ko(new Error('Can’t read this image. Try a JPG or PNG file'))};im.src=u})}
+document.addEventListener('change',async e=>{if(e.target.id!=='artfile'||!e.target.files[0]||!artTarget)return;
+ try{const b=await shrink(e.target.files[0]);toast('Uploading photo…');
+  await api('artist-image?name='+encodeURIComponent(artTarget),{method:'POST',headers:{'Content-Type':'image/jpeg'},body:b});
+  toast('Photo added');await loadLib();rerender()}catch(er){toast(er.message)}});
