@@ -76,7 +76,9 @@ def restore(entry_id):
             src = dst and _path(entry_id, os.path.basename(dst))
             if src and os.path.isfile(src):
                 os.replace(src, dst)
-        track.pop("thumb", None)  # deleted meanwhile by the thumbnail sweep, which will make it again
+        # deleted meanwhile by the thumbnail sweep, which will make them again
+        for key in library.FROM_COVER:
+            track.pop(key, None)
         lib["tracks"].insert(d["index"], track)
         positions = dict(d["playlists"])
         for pl in lib.get("playlists", []):

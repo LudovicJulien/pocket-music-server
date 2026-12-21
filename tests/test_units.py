@@ -251,6 +251,56 @@ class SquareCoverTest(unittest.TestCase):
         media.remove_later.assert_called_once_with("covers", "cover", youtube)
         self.assertFalse(any(map(media.needs_square, library.tracks())))
 
+    def fake_ffmpeg(self, args, timeout, output=False):
+        """Writes every output file of a make_thumbs() run, and an orange pixel for the colour."""
+        for arg in args:
+            if arg.endswith((".tmp.webp", ".tmp.jpg")):
+                with open(arg, "wb") as f:
+                    f.write(b"img")
+        return mock.Mock(returncode=0, stdout=bytes([255, 128, 0]), stderr=b"")
+
+    def test_thumbnails_card_and_colour_come_from_one_run(self):
+        with open(os.path.join(self.dir, "covers", "a.jpg"), "wb") as f:
+            f.write(b"jpg")
+        library.save({"tracks": [{"id": "1", "cover": "covers/a.jpg"}, {"id": "2", "cover": "covers/a.jpg"}]})
+        for patch in (
+            mock.patch.object(media, "webp", return_value=True),
+            mock.patch.object(media, "failed_thumbs", set()),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        with mock.patch.object(media, "run_ffmpeg", side_effect=self.fake_ffmpeg) as run:
+            media.sweep_thumbs()
+        self.assertFalse(any(map(media.needs_thumb, library.tracks())))
+        self.assertEqual(run.call_count, 1)
+        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "color": "#ff8000"}
+        self.assertEqual([{k: t[k] for k in made} for t in library.tracks()], [made, made])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "thumbs"))), ["a.webp", "a@400.webp"])
+
+    def test_jpeg_thumbnails_are_made_again_in_webp(self):
+        old = {
+            "id": "1",
+            "cover": "covers/a.jpg",
+            "thumb": "thumbs/a.jpg",
+            "card": "thumbs/a@400.jpg",
+            "color": "#000000",
+        }
+        with mock.patch.object(media, "failed_thumbs", set()):
+            with mock.patch.object(media, "webp", return_value=False):
+                self.assertFalse(media.needs_thumb(old))
+            with mock.patch.object(media, "webp", return_value=True):
+                self.assertTrue(media.needs_thumb(old))
+            self.assertTrue(media.needs_thumb({**old, "color": ""}))
+
+    def test_thumbnails_of_another_cover_are_dropped_on_save(self):
+        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "color": "#ff8000"}
+        library.save(
+            {"tracks": [{"id": "1", "cover": "covers/a.jpg", **made}, {"id": "2", "cover": "covers/b.jpg", **made}]}
+        )
+        kept, dropped = library.tracks()
+        self.assertEqual(kept["color"], "#ff8000")
+        self.assertFalse(any(k in dropped for k in made))
+
 
 @unittest.skipUnless(hasattr(os, "fork"), "needs POSIX signals")
 class FfmpegPauseTest(unittest.TestCase):

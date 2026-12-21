@@ -79,10 +79,16 @@ const kept=new Map(),KEPT_MAX=80;
 /* a cover that cannot load gives way to the colours behind it; the page's security policy rules out inline onerror */
 document.addEventListener('error',e=>{if(e.target.matches&&e.target.matches('img[data-opt]'))e.target.remove()},true);
 const pic=src=>`<img src="${esc(src)}" alt="" ${kept.has(src)?'class="ok known" decoding="sync"':'loading="lazy" decoding="async"'} data-opt>`;
-function cv(t,cls){const h=hue((t.title||'')+(t.artist||''));
- const bg=`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
- const src=cls==='sm'&&t.thumb?t.thumb:t.cover;
- return `<div class="cv ${cls||''}" style="background:${bg}">${src?pic(src):`<span>${ic.note}</span>`}</div>`}
+/* The board makes two smaller copies of each cover: thumb (128 px) for rows, card (400 px) for cards. fit picks one.
+   Until the image arrives, the square shows the cover's average colour. A full-size cover not loaded yet is laid
+   over its card when that one is already known, so a page opened from a card never shows an empty square. */
+const COLOR_RE=/^#[0-9a-f]{6}$/i;
+function cv(t,cls,fit){const h=hue((t.title||'')+(t.artist||''));
+ const bg=COLOR_RE.test(t.color||'')?t.color:`linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h+55)%360} 70% 36%))`;
+ fit=fit||(cls==='sm'?'thumb':'');
+ const src=fit==='thumb'&&t.thumb?t.thumb:fit==='card'&&t.card?t.card:t.cover;
+ const under=!fit&&t.card&&kept.has(t.card)&&!kept.has(src)?pic(t.card):'';
+ return `<div class="cv ${cls||''}" style="background:${bg}">${src?under+pic(src):`<span>${ic.note}</span>`}</div>`}
 function toast(m,tap){const e=$('#toast');e.textContent=m;e.onclick=tap||null;e.classList.toggle('tap',!!tap);e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),tap?8000:3200)}
 function av(name,cls){const im=(artistImg[name]||{}).image,h=hue(name||'?');
  const ini=String(name||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>Array.from(w)[0]).join('').toUpperCase()||'?';
@@ -94,6 +100,8 @@ function artistsOf(tr){const m=new Map();tr.forEach(t=>{const k=t.artist||'Unkno
 const tintCache=new Map();
 function tintFor(t){const h=hue((t.title||'')+(t.artist||'')),fb=`hsl(${h} 62% 40%)`;
  if(tintCache.has(t.id))return Promise.resolve(tintCache.get(t.id));
+ /* measured by the board when it made the thumbnails */
+ if(COLOR_RE.test(t.color||'')){const n=parseInt(t.color.slice(1),16),col=`rgb(${[n>>16,n>>8&255,n&255].map(v=>Math.round(v*.8)).join(',')})`;tintCache.set(t.id,col);return Promise.resolve(col)}
  if(!t.cover)return Promise.resolve(fb);
  return new Promise(res=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.drawImage(im,0,0,8,8);const d=x.getImageData(0,0,8,8).data;let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];n++}
   const col=`rgb(${Math.round(r/n*.8)},${Math.round(g/n*.8)},${Math.round(b/n*.8)})`;tintCache.set(t.id,col);res(col)}catch(e){res(fb)}};im.onerror=()=>res(fb);im.src=t.cover})}

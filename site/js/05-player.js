@@ -130,7 +130,7 @@ function npSwap(){['#ncv','.np-meta'].forEach(sel=>{const e=$(sel);if(!e)return;
 function ui(){const t=cur(),pl=!audio.paused&&!!t;document.body.classList.toggle('is-playing',pl);
  const icon=pl?ic.pause:ic.play;$('#play').innerHTML=icon;$('#nplay').innerHTML=icon;
  if(ui.pl!==undefined&&ui.pl!==pl)['#play','#nplay'].forEach(s=>replay($(s),'pp'));ui.pl=pl;
- $('#pcv').innerHTML=t?cv(t):`<div class="cv" style="width:50px;background:#2c2c2e"><span>${ic.note}</span></div>`;
+ $('#pcv').innerHTML=t?cv(t,'','thumb'):`<div class="cv" style="width:50px;background:#2c2c2e"><span>${ic.note}</span></div>`;
  mqSet('#pt',t?t.title:'Nothing playing');mqSet('#pa',t?t.artist:' ');
  ['#shuf','#nshuf'].forEach(s=>{$(s).classList.toggle('on',shuffle)});
  {const on=endless&&!repeat;$('#ninf').classList.toggle('on',on);$('#ninf').setAttribute('aria-pressed',on)}
@@ -152,7 +152,7 @@ function queueFrom(){const n=base.length;if(!n)return '';const ids=new Set(base.
 function renderQueue(){topUp();const q=$('#qpanel'),from=queueFrom(),at=autoAt(),only=at===qi+1&&at<queue.length,SIM='Similar songs from your library';
  $('#qtitle').textContent=only?'Autoplay':'Continue Listening';$('#qfrom').textContent=only?SIM:from?'From '+from:'';
  if(qi+1>=queue.length){q.innerHTML=`<p class="note" style="margin:0">${queue.length?repeat===1?'The queue starts again after this song.':'This is the last song.':'Nothing here yet.'}</p>`;return}
- q.innerHTML=queue.slice(qi+1).map((t,i)=>`${!only&&qi+1+i===at?`<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>`:''}<div class="qi" data-qi="${qi+1+i}" role="button" tabindex="0">${cv(t)}<div class="qt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span></div>`).join('')}
+ q.innerHTML=queue.slice(qi+1).map((t,i)=>`${!only&&qi+1+i===at?`<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>`:''}<div class="qi" data-qi="${qi+1+i}" role="button" tabindex="0">${cv(t,'','thumb')}<div class="qt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span></div>`).join('')}
 function dropQueue(from,to){const c=cur(),[m]=queue.splice(from,1);queue.splice(to,0,m);qi=c?queue.indexOf(c):qi;
  /* an added song moved among the chosen ones becomes one of them */
  let own=queue.length-1;while(own>qi&&autoIds.has(queue[own].id))own--;

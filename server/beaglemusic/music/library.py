@@ -65,16 +65,29 @@ def artist_names():
     return {t.get("artist") for t in tracks()}
 
 
-def thumb_for(cover):
+# Made from the cover in one go by media.make_thumbs(): a small square for track rows, a bigger one for cards, and the
+# cover's average colour, which the page shows while they load. They go when the cover changes.
+FROM_COVER = ("thumb", "card", "color")
+
+
+def thumb_stem(cover):
+    """thumbs/<name of the cover>: the thumb adds an extension, the card @<size> and an extension."""
     if not cover or not cover.startswith("covers/"):
         return ""
-    return "thumbs/" + os.path.splitext(os.path.basename(cover))[0] + ".jpg"
+    return "thumbs/" + os.path.splitext(os.path.basename(cover))[0]
+
+
+def from_cover(track):
+    """Whether the thumbnails and colour of a track were made from its current cover."""
+    stem = thumb_stem(track.get("cover"))
+    return bool(stem) and track.get("thumb", "").startswith(stem + ".") and track.get("card", "").startswith(stem + "@")
 
 
 def save(d):
     for t in d.get("tracks", []):
-        if t.get("thumb") and t["thumb"] != thumb_for(t.get("cover")):
-            del t["thumb"]
+        if any(t.get(k) for k in FROM_COVER) and not from_cover(t):
+            for k in FROM_COVER:
+                t.pop(k, None)
     storage.write_json(path(), d)
     CHANGED.set()
 

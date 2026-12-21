@@ -26,11 +26,11 @@ const JH={'Content-Type':'application/json'};
 const pTracks=p=>(p.tracks||[]).map(id=>byId.get(id)).filter(Boolean);
 function plcv(p,cls){const h=hue(p.name||'?'),bg=`linear-gradient(135deg,hsl(${h} 60% 46%),hsl(${(h+50)%360} 60% 28%))`;let inner;
  if(p.image)inner=`<img src="${esc(p.image)}" alt="" loading="lazy" data-opt>`;
- else{const cs=[...new Set(pTracks(p).map(t=>t.cover).filter(Boolean))];
+ else{const cs=[...new Set(pTracks(p).filter(t=>t.cover).map(t=>t.card||t.cover))];
   inner=cs.length>=4?`<div class="mos">${cs.slice(0,4).map(c=>`<img src="${esc(c)}" alt="">`).join('')}</div>`:cs.length?`<img src="${esc(cs[0])}" alt="">`:`<span>${ic.list}</span>`}
  return `<div class="cv ${cls||''}" style="background:${bg}">${inner}</div>`}
 const plCard=p=>`<a class="card" href="#playlist/${encodeURIComponent(p.id)}">${plcv(p)}<div class="n">${esc(p.name)}</div><div class="s">${pTracks(p).length} song${pTracks(p).length===1?'':'s'}</div></a>`;
-const albumCard=a=>`<a class="card" href="#album/${encodeURIComponent(a.key)}">${cv(a.tracks[0])}<div class="n">${esc(a.name)}</div><div class="s">${esc(a.artist)}</div></a>`;
+const albumCard=a=>`<a class="card" href="#album/${encodeURIComponent(a.key)}">${cv(a.tracks[0],'','card')}<div class="n">${esc(a.name)}</div><div class="s">${esc(a.artist)}</div></a>`;
 const artistCard=(a,sub)=>`<a class="card round" href="#artist/${encodeURIComponent(a.name)}">${av(a.name)}<div class="n" style="text-align:center">${esc(a.name)}</div><div class="s" style="text-align:center">${typeof sub==='string'?sub:a.tracks.length+' song'+(a.tracks.length===1?'':'s')}</div></a>`;
 /* the artists this profile plays most, or the latest added ones until it has played something */
 const HOME_ARTISTS=12;
@@ -75,7 +75,7 @@ function recapView(arg){const ys=recapYears(),cy=String(new Date().getFullYear()
  return out+`</div>`}
 const hh=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h};
 let homeCtx={};
-const trkCard=(t,ctx,sub)=>`<button type="button" class="card trk" data-playid="${esc(t.id)}" data-ctx="${ctx}" aria-label="Play ${esc(t.title)}">${cv(t)}<div class="n">${esc(t.title)}</div><div class="s">${sub!=null?sub:esc(t.artist)}</div></button>`;
+const trkCard=(t,ctx,sub)=>`<button type="button" class="card trk" data-playid="${esc(t.id)}" data-ctx="${ctx}" aria-label="Play ${esc(t.title)}">${cv(t,'','card')}<div class="n">${esc(t.title)}</div><div class="s">${sub!=null?sub:esc(t.artist)}</div></button>`;
 
 const dcard=(t,i)=>`<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-label="Watch ${esc(t.title)} on YouTube">${cv(t)}<span class="dpl">${ic.play}</span></button><div class="n">${esc(t.title)}</div><div class="s">${esc(t.artist)}</div><div class="s why">${esc(t.why||'')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${t.inlib?'disabled':''}>${t.inlib?'Already added':ic.plus+'Add'}</button></div>`;
 let DISCV=null,discT=0;

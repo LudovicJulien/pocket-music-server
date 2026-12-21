@@ -1,5 +1,6 @@
 """Background work on the board: square covers, thumbnails and loudness normalisation, all with ffmpeg."""
 
+import functools
 import os
 import re
 import shutil
@@ -12,6 +13,8 @@ from ..core import config, storage
 from ..music import library
 
 THUMB_SIZE = 128
+# cards are about 170 px wide on a phone, drawn at 2x or 3x
+CARD_SIZE = 400
 COVER_MAX_SIZE = 800
 LOUDNESS_TARGET = -14.0
 # Re-encoding takes ~2 min per track on the board: smaller deviations are left alone.
@@ -33,17 +36,19 @@ def ffmpeg():
     return shutil.which("ffmpeg")
 
 
-def run_ffmpeg(args, timeout):
-    """subprocess.run that SIGSTOPs ffmpeg while foreground_busy is set; paused time does not count toward timeout."""
+def run_ffmpeg(args, timeout, output=False):
+    """subprocess.run that SIGSTOPs ffmpeg while foreground_busy is set; paused time does not count toward timeout.
+    With output, the result holds what ffmpeg wrote to stdout."""
     while foreground_busy.is_set():
         time.sleep(1)
     nice = shutil.which("nice")
-    p = subprocess.Popen([nice, "-n", "15", *args] if nice else args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    out = subprocess.PIPE if output else subprocess.DEVNULL
+    p = subprocess.Popen([nice, "-n", "15", *args] if nice else args, stdout=out, stderr=subprocess.PIPE)
     deadline, stopped = time.time() + timeout, False
     while True:
         try:
-            _, err = p.communicate(timeout=1)
-            return subprocess.CompletedProcess(args, p.returncode, None, err)
+            data, err = p.communicate(timeout=1)
+            return subprocess.CompletedProcess(args, p.returncode, data, err)
         except subprocess.TimeoutExpired:
             busy = foreground_busy.is_set() and hasattr(signal, "SIGSTOP")
             if busy != stopped:
@@ -63,8 +68,25 @@ def needs_square(track):
     return cover.startswith("covers/") and cover not in failed_covers and not re.search(r"-(dz\d+|sq)\.\w+$", cover)
 
 
+@functools.lru_cache(maxsize=1)
+def webp():
+    """Whether this ffmpeg can write WebP, about a third smaller than JPEG at the same quality. Debian's can."""
+    try:
+        r = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, TypeError, subprocess.SubprocessError):
+        return False
+    return re.search(r"\blibwebp\b", r.stdout) is not None
+
+
 def needs_thumb(track):
-    return bool(track.get("cover")) and not track.get("thumb") and track["cover"] not in failed_thumbs
+    if not track.get("cover") or track["cover"] in failed_thumbs:
+        return False
+    if not library.from_cover(track) or not track.get("color"):
+        return True
+    # made as JPEG before WebP
+    return webp() and not track["thumb"].endswith(".webp")
 
 
 def needs_loudness(track):
@@ -128,41 +150,53 @@ def sweep_covers():
             storage.remove_library_file("covers", new)
 
 
-def make_thumb(cover):
-    rel = library.thumb_for(cover)
+def make_thumbs(cover):
+    """{"thumb", "card", "color"} for a cover, from a single ffmpeg run, or None. The colour is the average of the
+    square, from the cover scaled down to one pixel."""
+    stem = library.thumb_stem(cover)
     src = config.library_path(cover)
-    if not ffmpeg() or not rel or not os.path.isfile(src):
-        return ""
-    dst = config.library_path(rel)
-    if os.path.isfile(dst):
-        return rel
-    tmp = dst + ".tmp.jpg"
+    if not ffmpeg() or not stem or not os.path.isfile(src):
+        return None
+    ext, quality = ("webp", ["-c:v", "libwebp", "-quality", "75"]) if webp() else ("jpg", ["-q:v", "5"])
+    made = {"thumb": f"{stem}.{ext}", "card": f"{stem}@{CARD_SIZE}.{ext}"}
+    tmp = {k: config.library_path(rel) + ".tmp." + ext for k, rel in made.items()}
+    graph = (
+        "[0:v]crop='min(iw,ih)':'min(iw,ih)',split=3[a][b][c];"
+        f"[a]scale={THUMB_SIZE}:{THUMB_SIZE}[thumb];"
+        f"[b]scale='min({CARD_SIZE},iw)':'min({CARD_SIZE},ih)'[card];"
+        "[c]scale=1:1:flags=area,format=rgb24[color]"
+    )
+    args = [ffmpeg(), "-v", "error", "-y", "-i", src, "-filter_complex", graph]
+    for k in made:
+        args += ["-map", f"[{k}]", "-frames:v", "1", *quality, tmp[k]]
+    args += ["-map", "[color]", "-frames:v", "1", "-f", "rawvideo", "pipe:1"]
     try:
-        crop = f"crop='min(iw,ih)':'min(iw,ih)',scale={THUMB_SIZE}:{THUMB_SIZE}"
-        r = run_ffmpeg([ffmpeg(), "-v", "error", "-y", "-i", src, "-frames:v", "1", "-vf", crop, "-q:v", "5", tmp], 60)
-        if r.returncode != 0 or not os.path.isfile(tmp):
-            return ""
-        os.replace(tmp, dst)
-        return rel
+        r = run_ffmpeg(args, 90, output=True)
+        if r.returncode != 0 or len(r.stdout or b"") < 3 or not all(map(os.path.isfile, tmp.values())):
+            return None
+        for k, rel in made.items():
+            os.replace(tmp[k], config.library_path(rel))
+        return {**made, "color": "#" + r.stdout[:3].hex()}
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return None
     finally:
-        storage.remove_quietly(tmp)
+        for path in tmp.values():
+            storage.remove_quietly(path)
 
 
 def sweep_thumbs():
     made = {}
     for t in library.tracks():
         if needs_thumb(t) and t["cover"] not in made:
-            made[t["cover"]] = make_thumb(t["cover"])
+            made[t["cover"]] = make_thumbs(t["cover"])
             if not made[t["cover"]]:
                 failed_thumbs.add(t["cover"])
     if any(made.values()):
         with library.editing() as d:
             for t in d["tracks"]:
                 if made.get(t.get("cover")):
-                    t["thumb"] = made[t["cover"]]
-    used = {library.thumb_for(t.get("cover")) for t in library.tracks()}
+                    t.update(made[t["cover"]])
+    used = {t.get(k) for t in library.tracks() for k in ("thumb", "card")}
     for name in os.listdir(config.library_path("thumbs")):
         if "thumbs/" + name not in used:
             storage.remove_quietly(config.library_path("thumbs", name))
@@ -294,10 +328,11 @@ def sweep_loudness():
 
 def clean_leftovers():
     """Remove temporary files and old versions of normalised tracks and covers left by a restart."""
-    for folder, suffix in (("music", ".tmp.m4a"), ("covers", ".tmp.jpg"), ("thumbs", ".tmp.jpg")):
+    leftovers = (("music", (".tmp.m4a",)), ("covers", (".tmp.jpg",)), ("thumbs", (".tmp.jpg", ".tmp.webp")))
+    for folder, suffixes in leftovers:
         d = config.library_path(folder)
         for name in os.listdir(d) if os.path.isdir(d) else []:
-            if name.endswith(suffix):
+            if name.endswith(suffixes):
                 storage.remove_quietly(os.path.join(d, name))
     covers = {t.get("cover") for t in library.tracks()}
     for name in os.listdir(config.library_path("covers")):
