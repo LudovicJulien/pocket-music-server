@@ -1,9 +1,7 @@
 """The JSON API behind nginx (/api/...). nginx serves the page, the library and the media files itself."""
 
-import hmac
 import ipaddress
 import json
-import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
@@ -19,11 +17,6 @@ from .youtube import discover, downloads, metadata, search, ytdlp
 ROUTES = {}
 # Names that only resolve on a home network or a Tailscale one, so no outside site can claim them.
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".ts.net")
-# Wrong passwords allowed per device before it has to wait.
-MAX_FAILURES = 10
-FAILURE_WINDOW_S = 300
-_failures = {}
-_failures_lock = threading.Lock()
 
 
 class HttpError(Exception):
@@ -32,9 +25,9 @@ class HttpError(Exception):
         self.code = code
 
 
-def route(method, path, auth=False):
+def route(method, path):
     def register(fn):
-        ROUTES[(method, path)] = (fn, auth)
+        ROUTES[(method, path)] = fn
         return fn
 
     return register
@@ -65,23 +58,6 @@ def check_origin(headers):
         raise HttpError(403, "Request refused: it comes from another site.")
 
 
-def count_attempt(client):
-    """Count a password attempt before checking it, so that parallel guesses cannot get past the limit."""
-    now = time.time()
-    with _failures_lock:
-        for ip in [ip for ip, times in _failures.items() if now - times[-1] > FAILURE_WINDOW_S]:
-            del _failures[ip]
-        recent = [t for t in _failures.get(client, []) if now - t < FAILURE_WINDOW_S]
-        if len(recent) >= MAX_FAILURES:
-            raise HttpError(429, "Too many incorrect passwords. Try again in 5 minutes.")
-        _failures[client] = [*recent, now]
-
-
-def forget_attempts(client):
-    with _failures_lock:
-        _failures.pop(client, None)
-
-
 class Request:
     def __init__(self, handler, url):
         self.handler = handler
@@ -89,20 +65,6 @@ class Request:
 
     def arg(self, name, default=""):
         return (self.query.get(name) or [default])[0]
-
-    def check_password(self):
-        password = CFG["password"]
-        if not password:
-            raise HttpError(503, "No password is set in config.json.")
-        given = self.handler.headers.get("X-Password", "")
-        # nginx sets X-Real-IP; the service itself only listens on 127.0.0.1.
-        client = self.handler.headers.get("X-Real-IP") or self.handler.client_address[0]
-        if given:
-            count_attempt(client)
-        if not hmac.compare_digest(given.encode(), password.encode()):
-            time.sleep(0.6)
-            raise HttpError(403, "Incorrect password.")
-        forget_attempts(client)
 
     def _length(self):
         return int(self.handler.headers.get("Content-Length") or 0)
@@ -158,7 +120,6 @@ def get_status(req):
     return {
         "free_mb": storage.free_mb(),
         "tracks": len(library.tracks()),
-        "password_set": bool(CFG["password"]),
         "sources": {"youtube": {"enabled": ok, "reason": why, "search": search.available()}},
     }
 
@@ -200,7 +161,7 @@ def get_discover(req):
     return d
 
 
-@route("GET", "/api/lookup", auth=True)
+@route("GET", "/api/lookup")
 def get_lookup(req):
     track = library.find_track(req.arg("id"))
     if track is None:
@@ -224,10 +185,7 @@ def get_profiles(req):
 
 @route("POST", "/api/profiles")
 def post_profiles(req):
-    d = req.json()
-    if d.get("action") == "delete":
-        req.check_password()
-    return profiles.apply(d)
+    return profiles.apply(req.json())
 
 
 @route("GET", "/api/profile-data")
@@ -251,7 +209,7 @@ def post_add(req):
     return 202, {"job": downloads.enqueue(url)["id"]}
 
 
-@route("POST", "/api/track", auth=True)
+@route("POST", "/api/track")
 def post_track(req):
     d = req.json()
     artist_id = d.get("artist_id")
@@ -283,12 +241,12 @@ def post_trash(req):
     return {"ok": True, "track": trash.restore(str(d.get("id", "")))}
 
 
-@route("POST", "/api/playlists", auth=True)
+@route("POST", "/api/playlists")
 def post_playlists(req):
     return playlists.apply(req.json())
 
 
-@route("POST", "/api/playlist-image", auth=True)
+@route("POST", "/api/playlist-image")
 def post_playlist_image(req):
     pid = req.arg("id")
     if not playlists.exists(pid):
@@ -367,14 +325,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         url = urllib.parse.urlparse(self.path)
-        fn, auth = ROUTES.get((method, url.path), (None, False))
+        fn = ROUTES.get((method, url.path))
         if fn is None:
             return self.send_json(404, {"error": "Not found."})
         req = Request(self, url)
         try:
             check_origin(self.headers)
-            if auth:
-                req.check_password()
             res = fn(req)
             code, body = res if isinstance(res, tuple) else (200, res)
         except HttpError as e:

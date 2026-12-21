@@ -30,8 +30,8 @@
 .btn.red{background:#ff1f1f;color:#fff}@media (hover:hover){.btn.red:hover{background:#ff4040}}
 .btn.red[disabled]{opacity:.6}
 .btn.outred{color:#ff6b62}@media (hover:hover){.btn.outred:hover{background:rgba(255,36,36,.18)}}
-.mdl input[type=text],.mdl input[type=password]{width:100%;background:rgba(255,255,255,.09);border:0;border-radius:9px;padding:11px 12px;color:inherit;font:inherit;margin-top:6px}
-.mdl-pw{margin-top:14px}.mdl-pw[hidden]{display:none}
+.mdl input[type=text]{width:100%;background:rgba(255,255,255,.09);border:0;border-radius:9px;padding:11px 12px;color:inherit;font:inherit;margin-top:6px}
+
 .lbl,.mdl label{font-size:13px;color:var(--dim);display:block}
 .plimg{display:flex;gap:14px;margin-top:8px;align-items:flex-start}
 .pprev{width:104px;flex:none}.pprev .cv{width:100%;border-radius:10px}

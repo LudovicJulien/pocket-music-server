@@ -19,7 +19,6 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PASSWORD = "secret"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 
 
@@ -102,7 +101,6 @@ class Server:
         self.config = os.path.join(base, "app", "config.json")
         os.makedirs(os.path.dirname(self.config), exist_ok=True)
         conf = {
-            "password": PASSWORD,
             "library_dir": self.www,
             "data_dir": os.path.join(base, "data"),
             "port": self.port,
@@ -159,14 +157,12 @@ class Server:
         with open(os.path.join(self.base, "server.log"), encoding="utf-8", errors="replace") as f:
             return f.read()
 
-    def call(self, method, path, body=None, *, auth=False, raw=None, headers=None):
+    def call(self, method, path, body=None, *, raw=None, headers=None):
         h = dict(headers or {})
         data = raw
         if body is not None:
             data = json.dumps(body).encode()
             h["Content-Type"] = "application/json"
-        if auth:
-            h["X-Password"] = PASSWORD
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data, method=method, headers=h)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
@@ -207,7 +203,6 @@ class ApiTest(unittest.TestCase):
         code, d = self.srv.call("GET", "/api/status")
         self.assertEqual(code, 200)
         self.assertEqual(d["tracks"], 2)
-        self.assertTrue(d["password_set"])
         self.assertTrue(d["sources"]["youtube"]["search"])
 
     def test_health_has_board_fields_and_alerts(self):
@@ -260,12 +255,11 @@ class ApiTest(unittest.TestCase):
         self.assertIn(429, codes)
 
     def test_delete_track_removes_files_and_playlist_entries(self):
-        _, pl = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"}, auth=True)
+        _, pl = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"})
         self.srv.call(
             "POST",
             "/api/playlists",
             {"action": "add", "id": pl["playlist"]["id"], "track": "yt-aaaaaaaaaaa"},
-            auth=True,
         )
         code, _ = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")
         self.assertEqual(code, 200)
@@ -281,14 +275,13 @@ class ApiTest(unittest.TestCase):
         with open(os.path.join(self.srv.www, "library.json"), encoding="utf-8") as f:
             self.assertNotIn("\n", f.read().strip())
 
-    def test_edit_track_needs_password_and_validates(self):
+    def test_edit_track_validates(self):
         body = {"id": "yt-ccccccccccc", "title": "Renamed", "album": "LP"}
-        self.assertEqual(self.srv.call("POST", "/api/track", body)[0], 403)
-        code, d = self.srv.call("POST", "/api/track", body, auth=True)
+        code, d = self.srv.call("POST", "/api/track", body)
         self.assertEqual(code, 200)
         self.assertEqual((d["track"]["title"], d["track"]["album"]), ("Renamed", "LP"))
-        self.assertEqual(self.srv.call("POST", "/api/track", {"id": "yt-ccccccccccc", "title": " "}, auth=True)[0], 400)
-        self.assertEqual(self.srv.call("POST", "/api/track", {"id": "missing", "title": "x"}, auth=True)[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/track", {"id": "yt-ccccccccccc", "title": " "})[0], 400)
+        self.assertEqual(self.srv.call("POST", "/api/track", {"id": "missing", "title": "x"})[0], 404)
 
     def test_requests_from_other_sites_are_refused(self):
         body = {"action": "create", "name": "Ana", "color": "#000000"}
@@ -304,23 +297,6 @@ class ApiTest(unittest.TestCase):
         code, _ = self.srv.call("POST", "/api/profiles", body, headers={"Origin": "http://" + host})
         self.assertEqual(code, 200)
 
-    def test_password_guesses_are_limited_per_device(self):
-        codes = []
-
-        def guess(i):
-            h = {"X-Password": f"bad{i}", "X-Real-IP": "10.0.0.9"}
-            codes.append(self.srv.call("GET", "/api/lookup?id=x", headers=h)[0])
-
-        threads = [threading.Thread(target=guess, args=(i,)) for i in range(30)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-        self.assertEqual((codes.count(403), codes.count(429)), (10, 20))
-        right = {"X-Password": PASSWORD, "X-Real-IP": "10.0.0.9"}
-        self.assertEqual(self.srv.call("GET", "/api/lookup?id=x", headers=right)[0], 429)
-        self.assertEqual(self.srv.call("GET", "/api/lookup?id=x", auth=True)[0], 404)
-
     def test_deleted_track_can_be_restored(self):
         entry_id = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")[1]["trash"]
         listed = self.srv.call("GET", "/api/trash")[1]["tracks"]
@@ -332,16 +308,10 @@ class ApiTest(unittest.TestCase):
         self.assertEqual([t["id"] for t in self.srv.library()["tracks"]], ["yt-aaaaaaaaaaa", "yt-ccccccccccc"])
         self.assertTrue(os.path.exists(os.path.join(self.srv.www, "music", "yt-aaaaaaaaaaa.m4a")))
 
-    def test_wrong_password_is_refused(self):
-        req = {"action": "create", "name": "Mix"}
-        code, _ = self.srv.call("POST", "/api/playlists", req, headers={"X-Password": "wrong"})
-        self.assertEqual(code, 403)
-
     def test_playlist_lifecycle(self):
         def call(body):
-            return self.srv.call("POST", "/api/playlists", body, auth=True)
+            return self.srv.call("POST", "/api/playlists", body)
 
-        self.assertEqual(self.srv.call("POST", "/api/playlists", {"action": "create", "name": "x"})[0], 403)
         self.assertEqual(call({"action": "create", "name": "  "})[0], 400)
         self.assertEqual(call({"action": "create", "name": "x", "image": "../etc/passwd"})[0], 400)
         code, d = call({"action": "create", "name": "  Road   trip ", "image": "presets/p1.svg"})
@@ -366,17 +336,16 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.library()["playlists"], [])
 
     def test_playlist_image_upload_replaces_old_file(self):
-        _, d = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"}, auth=True)
+        _, d = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"})
         pid = d["playlist"]["id"]
-        self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=b"not an image", auth=True)[0], 400)
-        first = self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=PNG, auth=True)[1]["image"]
-        second = self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=PNG, auth=True)[1]["image"]
+        self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=b"not an image")[0], 400)
+        first = self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=PNG)[1]["image"]
+        second = self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=PNG)[1]["image"]
         self.assertFalse(os.path.exists(os.path.join(self.srv.www, first)))
         self.assertTrue(os.path.exists(os.path.join(self.srv.www, second)))
-        self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=missing", raw=PNG, auth=True)[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=missing", raw=PNG)[0], 404)
 
     def test_artist_image_upload_and_removal(self):
-        # artist photos need no password
         self.assertEqual(self.srv.call("POST", "/api/artist-image?name=Nobody", raw=PNG)[0], 404)
         code, d = self.srv.call("POST", "/api/artist-image?name=Owned", raw=PNG)
         self.assertEqual(code, 200)
@@ -407,8 +376,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.call("GET", "/api/profile-data?id=00000000")[0], 404)
         self.assertEqual(self.srv.call("POST", "/api/profile-data?id=" + pid, ["not", "a", "dict"])[0], 400)
 
-        self.assertEqual(post({"action": "delete", "id": pid})[0], 403)
-        self.assertEqual(post({"action": "delete", "id": pid}, auth=True)[0], 200)
+        self.assertEqual(post({"action": "delete", "id": pid})[0], 200)
         self.assertEqual(self.srv.call("GET", "/api/profiles")[1]["profiles"], [])
 
     def test_listening_data_is_written_when_the_service_stops(self):
@@ -424,20 +392,16 @@ class ApiTest(unittest.TestCase):
         self.assertIn(name, [f for _, _, names in os.walk(self.srv.base) for f in names])
         self.srv.start()
         self.assertEqual(self.srv.call("GET", url)[1]["plays"], {"a": {"n": 3, "last": 1}})
-        self.srv.call("POST", "/api/profiles", {"action": "delete", "id": d["profile"]["id"]}, auth=True)
+        self.srv.call("POST", "/api/profiles", {"action": "delete", "id": d["profile"]["id"]})
 
     def test_discover_unknown_profile_is_404(self):
         self.assertEqual(self.srv.call("GET", "/api/discover?id=00000000")[0], 404)
-
-    def test_lookup_needs_password(self):
-        self.assertEqual(self.srv.call("GET", "/api/lookup?id=yt-ccccccccccc")[0], 403)
 
     def test_oversized_body_is_rejected(self):
         code, _ = self.srv.call(
             "POST",
             "/api/playlists",
             raw=b"{" + b" " * 10000 + b"}",
-            auth=True,
             headers={"Content-Type": "application/json"},
         )
         self.assertEqual(code, 400)

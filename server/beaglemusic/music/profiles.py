@@ -56,7 +56,7 @@ def _color(value):
 
 
 def apply(d):
-    """create, update or delete; the caller checks the password for delete."""
+    """create, update or delete."""
     action = d.get("action")
     with LOCK:
         profiles = all_profiles()

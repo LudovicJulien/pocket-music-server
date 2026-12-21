@@ -72,7 +72,7 @@ function editTrack(t){const st={cover:'',aid:0,aname:''};
   <label for="et-artist" style="margin-top:12px">Artist</label><input id="et-artist" type="text" maxlength="120" value="${esc(t.artist)}" list="et-arts" autocomplete="off">${opts('et-arts',lib.map(x=>x.artist))}
   <label for="et-album" style="margin-top:12px">Album</label><input id="et-album" type="text" maxlength="200" value="${esc(t.album||'')}" list="et-albs" placeholder="Leave empty to list it as its own album" autocomplete="off">${opts('et-albs',lib.map(x=>x.album))}
   <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><button type="button" class="btn" id="et-dz">${ic.search}Search Deezer</button><span class="note" id="et-dzs" style="margin:0"></span></div>
-  <label id="et-cvw" style="display:none;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="et-cv" checked><img id="et-cvi" alt="" width="48" height="48" style="border-radius:6px"><span>Use the Deezer cover</span></label>${pwField()}`,
+  <label id="et-cvw" style="display:none;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="et-cv" checked><img id="et-cvi" alt="" width="48" height="48" style="border-radius:6px"><span>Use the Deezer cover</span></label>`,
   actions:[{label:'Cancel',cancel:true},{label:'Save',cls:'pri',primary:true}],
   setup:box=>{const b=$('#et-dz',box),msg=$('#et-dzs',box);
    b.onclick=()=>adminDo(async()=>{b.disabled=true;msg.textContent='Searching…';
@@ -80,11 +80,11 @@ function editTrack(t){const st={cover:'',aid:0,aname:''};
      const r=await api('lookup?'+q);$('#et-artist',box).value=r.artist;$('#et-album',box).value=r.album;$('#et-title',box).value=r.title;
      msg.textContent='Found: '+r.album;st.cover=r.cover_url||'';st.aid=r.artist_id||0;st.aname=r.artist;$('#et-cvw',box).style.display=st.cover?'flex':'none';if(st.cover)$('#et-cvi',box).src=st.cover}
     catch(e){msg.textContent=e.message}finally{b.disabled=false}})},
-  submit:box=>withAdmin(box,async()=>{const body={id:t.id,title:$('#et-title',box).value.trim(),artist:$('#et-artist',box).value.trim(),album:$('#et-album',box).value.trim()};
+  submit:async box=>{const body={id:t.id,title:$('#et-title',box).value.trim(),artist:$('#et-artist',box).value.trim(),album:$('#et-album',box).value.trim()};
    if(!body.title||!body.artist)throw new Error('Title and artist can’t be empty.');
    if(st.cover&&$('#et-cv',box).checked)body.cover_url=st.cover;
    if(st.aid&&body.artist===st.aname)body.artist_id=st.aid;
-   return (await api('track',{method:'POST',headers:JH,body:JSON.stringify(body)})).track})
+   return (await api('track',{method:'POST',headers:JH,body:JSON.stringify(body)})).track}
  }).then(async r=>{if(!r||!r.id)return;await loadLib();rerender();toast('Info saved')})}
 
 
@@ -101,9 +101,9 @@ async function loadTrash(){const el=$('#trash');if(!el)return;let L;try{L=(await
  $$('[data-untrash]',el).forEach(b=>b.onclick=()=>{b.disabled=true;untrash(b.dataset.untrash).then(loadTrash)})}
 async function confirmDeletePlaylist(p){
  const ok=await modal({danger:true,icon:ic.warn,title:'Delete this playlist?',
-  html:`<p>The playlist “<b>${esc(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>${pwField()}`,
-  actions:[{label:'Cancel',cancel:true,focus:!!sess.get('pw')},{label:'Delete playlist',cls:'red',primary:true}],
-  submit:box=>withAdmin(box,async()=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'delete',id:p.id})});return true})});
+  html:`<p>The playlist “<b>${esc(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>`,
+  actions:[{label:'Cancel',cancel:true,focus:true},{label:'Delete playlist',cls:'red',primary:true}],
+  submit:async box=>{await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'delete',id:p.id})});return true}});
  if(ok){toast('Playlist deleted');await loadLib();if(location.hash==='#playlists')rerender();else location.hash='#playlists'}}
 
 
@@ -119,7 +119,7 @@ function editPlaylist(p,thenAdd){
  modal({title:p?'Edit playlist':'New playlist',
   html:`<label for="plname">Name</label><input id="plname" type="text" maxlength="60" placeholder="My playlist" value="${esc(p?p.name:'')}" autocomplete="off"${p?'':' autofocus'}>
   <div class="lbl" style="margin-top:14px">Image</div>
-  <div class="plimg"><div class="pprev" id="pprev"></div><div class="pside"><div class="presets" id="presets">${PRESETS.map((x,i)=>`<button type="button" data-ps="${x}" aria-label="Image ${i+1}"><img src="${x}" alt=""></button>`).join('')}</div><div class="upl"><button type="button" class="btn" id="plup">${ic.plus}From my device</button><input type="file" id="plfile" accept="image/*" hidden></div></div></div>${pwField()}`,
+  <div class="plimg"><div class="pprev" id="pprev"></div><div class="pside"><div class="presets" id="presets">${PRESETS.map((x,i)=>`<button type="button" data-ps="${x}" aria-label="Image ${i+1}"><img src="${x}" alt=""></button>`).join('')}</div><div class="upl"><button type="button" class="btn" id="plup">${ic.plus}From my device</button><input type="file" id="plfile" accept="image/*" hidden></div></div></div>`,
   actions:[{label:'Cancel',cancel:true},{label:p?'Save':'Create',cls:'pri',primary:true}],
   setup:box=>{const draw=()=>{$('#pprev',box).innerHTML=plcv({name:$('#plname',box).value||'?',image:st.url||st.image,tracks:p?p.tracks:[]});
     $$('[data-ps]',box).forEach(b=>b.classList.toggle('on',!st.file&&b.dataset.ps===st.image))};draw();
@@ -127,12 +127,12 @@ function editPlaylist(p,thenAdd){
    $('#presets',box).addEventListener('click',e=>{const b=e.target.closest('[data-ps]');if(!b)return;st.image=b.dataset.ps;st.file=null;st.url='';draw()});
    $('#plup',box).onclick=()=>$('#plfile',box).click();
    $('#plfile',box).onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const b=await shrink(f,600,true);st.file=b;st.url=URL.createObjectURL(b);draw()}catch(er){$('.mdl-err',box).textContent=er.message}}},
-  submit:box=>withAdmin(box,async()=>{const name=$('#plname',box).value.trim();if(!name)throw new Error('Give the playlist a name.');let pl;
+  submit:async box=>{const name=$('#plname',box).value.trim();if(!name)throw new Error('Give the playlist a name.');let pl;
    if(!p){pl=(await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'create',name,image:st.file?'':st.image})})).playlist}
    else{const body={action:'update',id:p.id,name};if(!st.file&&st.image!==p.image)body.image=st.image;pl=(await api('playlists',{method:'POST',headers:JH,body:JSON.stringify(body)})).playlist}
    if(st.file)await api('playlist-image?id='+encodeURIComponent(pl.id),{method:'POST',headers:{'Content-Type':'image/jpeg'},body:st.file});
    if(thenAdd)await api('playlists',{method:'POST',headers:JH,body:JSON.stringify({action:'add',id:pl.id,track:thenAdd.id})});
-   return {playlist:pl}})
+   return {playlist:pl}}
  }).then(async r=>{if(!r||!r.playlist)return;await loadLib();
   if(thenAdd){toast(`Added to “${r.playlist.name}”`);if(/^#playlist/.test(location.hash))rerender()}
   else if(!p)location.hash='#playlist/'+encodeURIComponent(r.playlist.id);

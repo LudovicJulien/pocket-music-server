@@ -1,10 +1,10 @@
-/* Profiles, the admin password and the iPhone screen fit. */
+/* Profiles and the iPhone screen fit. */
 function profForm(p){const pick=Math.floor(Math.random()*PCOLORS.length);return `<div class="fld"><input id="pname" type="text" maxlength="24" placeholder="First name" aria-label="First name" value="${esc(p?p.name:'')}" autocomplete="off" autofocus></div><div class="swatches" role="radiogroup" aria-label="Colour">${PCOLORS.map((c,i)=>`<label class="sw"><input type="radio" name="pcol" value="${c}"${(p?p.color===c:i===pick)?' checked':''} aria-label="Colour ${i+1}"><span style="background:${c}"></span></label>`).join('')}</div>`}
 async function profileModal(p){
  const body=box=>({name:$('#pname',box).value.trim(),color:($('input[name=pcol]:checked',box)||{}).value});
- return await modal(p?{title:'Edit profile',html:profForm(p)+`<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history and stats. It requires the admin password.</p>`+pwField(),
+ return await modal(p?{title:'Edit profile',html:profForm(p)+`<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history and stats.</p>`,
   actions:[{label:'Cancel',cancel:true},{label:'Delete',cls:'red',kind:'del'},{label:'Save',cls:'pri',primary:true,kind:'save'}],
-  submit:async(box,a)=>{if(a.kind==='del'){await withAdmin(box,()=>api('profiles',{method:'POST',headers:JH,body:JSON.stringify({action:'delete',id:p.id})}));if(me&&me.id===p.id)store.set('bm_me',null);return {deleted:true}}
+  submit:async(box,a)=>{if(a.kind==='del'){await api('profiles',{method:'POST',headers:JH,body:JSON.stringify({action:'delete',id:p.id})});if(me&&me.id===p.id)store.set('bm_me',null);return {deleted:true}}
    const r=await api('profiles',{method:'POST',headers:JH,body:JSON.stringify({action:'update',id:p.id,...body(box)})});return r.profile}}
  :{title:'New profile',html:profForm(null),actions:[{label:'Cancel',cancel:true},{label:'Create',cls:'pri',primary:true}],
   submit:async box=>{const b=body(box);if(!b.name)throw new Error('Give the profile a name.');return (await api('profiles',{method:'POST',headers:JH,body:JSON.stringify({action:'create',...b})})).profile}})}
@@ -38,14 +38,7 @@ function openMeMenu(btn){openChoice(me?me.name:'Profile',[{id:'recap',label:'My 
  else if(id==='theme'){themeOn=!themeOn;store.set('theme',themeOn);applyTheme(null);toast(themeOn?'Colours from cover art on':'Colours from cover art off')}})}
 
 
-const pwField=()=>`<div class="mdl-pw"${sess.get('pw')?' hidden':''}><label for="mpw">Admin password</label><input id="mpw" type="password" autocomplete="current-password"${sess.get('pw')?'':' autofocus'}></div>`;
-async function withAdmin(box,fn){const f=$('.mdl-pw',box),i=f&&$('input',f);
- if(i&&i.value.trim())sess.set('pw',i.value.trim());
- if(!sess.get('pw')){if(f){f.hidden=false;i.focus()}throw new Error('Enter the admin password.')}
- try{return await fn()}catch(e){if(/incorrect/i.test(e.message)&&f){f.hidden=false;i.value='';i.focus()}throw e}}
-async function ensurePw(){if(sess.get('pw'))return true;
- return !!await modal({title:'Admin password',html:'<p>This changes the library. Enter the password set on the BeagleBone. It is remembered for this session.</p>'+(location.protocol==='http:'&&httpsPort?`<p class="note">On this address the password travels unencrypted. The board also has a secure one: Add page, board status, Secure address.</p>`:'')+pwField(),actions:[{label:'Cancel',cancel:true},{label:'Continue',cls:'pri',primary:true}],submit:box=>withAdmin(box,async()=>true)})}
-async function adminDo(fn){if(!await ensurePw())return;try{return await fn()}catch(e){toast(e.message)}}
+async function adminDo(fn){try{return await fn()}catch(e){toast(e.message)}}
 function rerender(){const m=$('#main'),y=m.scrollTop;route();m.style.scrollBehavior='auto';m.scrollTop=y;m.style.scrollBehavior=''}
 
 

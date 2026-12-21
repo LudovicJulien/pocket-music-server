@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run BeagleMusic locally (Windows, macOS, Linux, WSL) with the same page and server as on the board.
 
-    python dev.py        ->  http://localhost:8888      password: dev
+    python dev.py        ->  http://localhost:8888
 
 The page is built from site/ on every request (see bundle.py), so edits show up on reload.
 Music, covers and profiles go to dev/.
@@ -52,7 +52,6 @@ def prepare():
         cfg.write_text(
             json.dumps(
                 {
-                    "password": "dev",
                     "library_dir": str(WWW),
                     "data_dir": str(DEV / "data"),
                     "min_free_mb": 200,
@@ -92,9 +91,7 @@ class Front(BaseHTTPRequestHandler):
     def proxy(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else None
-        headers = {
-            k: v for k, v in self.headers.items() if k.lower() in ("x-password", "content-type", "origin", "host")
-        }
+        headers = {k: v for k, v in self.headers.items() if k.lower() in ("content-type", "origin", "host")}
         req = urllib.request.Request(
             f"http://127.0.0.1:{API_PORT}{self.path}", data=body, method=self.command, headers=headers
         )
@@ -169,7 +166,7 @@ def main():
         "API key" if conf.get("youtube_api_key") else "yt-dlp" if has_ytdlp else "unavailable (pip install -U yt-dlp)"
     )
     download = "ready" if has_ytdlp and has_js else "unavailable (pip install -U yt-dlp, and Node 22+)"
-    print(f"\n  BeagleMusic: http://localhost:{PORT}    password: {conf['password']}")
+    print(f"\n  BeagleMusic: http://localhost:{PORT}")
     print("  YouTube search:", search)
     print("  Downloads:     ", download)
     print("  Press Ctrl+C to stop.\n")

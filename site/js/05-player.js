@@ -274,4 +274,4 @@ function modal(o){return new Promise(resolve=>{
  $('.mdl-bg',w).onclick=()=>close(null);$$('[data-ma]',box).forEach(b=>b.onclick=()=>run(+b.dataset.ma));
  document.body.appendChild(w);document.body.classList.add('mdl-open');pullable(w);
  if(o.setup)o.setup(box,close);
- const f=$('input[autofocus]',box)||$('button[autofocus]',box)||$('input[type=text],input[type=password]',box)||$('[data-ma]',box);f&&f.focus({preventScroll:true})})}
+ const f=$('input[autofocus]',box)||$('button[autofocus]',box)||$('input[type=text]',box)||$('[data-ma]',box);f&&f.focus({preventScroll:true})})}

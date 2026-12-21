@@ -25,21 +25,26 @@ if [ ! -f "$SITE/library.json" ]; then
 fi
 
 if [ ! -f "$APP/config.json" ]; then
-  PW=$(python3 -c "import secrets;print(secrets.token_urlsafe(9))")
   cat > "$APP/config.json" <<EOF
 {
-  "password": "$PW",
   "youtube_api_key": "",
   "library_dir": "$SITE",
   "min_free_mb": 150,
   "ytdlp": "$VENV/bin/yt-dlp"
 }
 EOF
-  echo ""
-  echo "  Admin password: $PW"
-  echo "  (change it in $APP/config.json)"
-  echo ""
 fi
+# the admin password is gone: drop it from configs written before
+python3 - "$APP/config.json" <<'EOF'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    conf = json.load(f)
+if conf.pop("password", None) is not None:
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(conf, f, indent=2)
+        f.write("\n")
+EOF
 chmod 600 "$APP/config.json"
 LIB=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('library_dir') or sys.argv[2])" "$APP/config.json" "$SITE")
 # the drive that gets a copy of everything (backup_to): the service may write there, and nowhere else outside its folders
@@ -255,9 +260,8 @@ server {
     autoindex off;
     client_max_body_size 8k;
 
-    # The service compares Host with Origin to refuse other sites, and counts wrong passwords per device.
+    # The service compares Host with Origin to refuse other sites.
     proxy_set_header Host \$http_host;
-    proxy_set_header X-Real-IP \$remote_addr;
 
     gzip on;
     gzip_static on;

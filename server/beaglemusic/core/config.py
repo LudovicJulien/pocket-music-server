@@ -6,7 +6,6 @@ CONFIG_PATH = os.environ.get("BM_CONFIG", "/home/debian/beaglemusic/config.json"
 USER_AGENT = "BeagleMusic/1.0 (+personal music server)"
 
 CFG = {
-    "password": "",
     "library_dir": "/home/debian/www",
     "data_dir": "",
     "min_free_mb": 150,

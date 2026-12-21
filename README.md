@@ -41,7 +41,7 @@ cd pocket-music-server
 sudo sh install.sh
 ```
 
-The installer prints an admin password, also stored in `~/beaglemusic/config.json`. Then open `http://beaglebone.local:8888` or `http://<board-ip>:8888`. The library starts empty.
+Then open `http://beaglebone.local:8888` or `http://<board-ip>:8888`. The library starts empty.
 
 To give the board a friendlier name: `sudo BOARD_NAME=music sh install.sh`, then use `http://music.local:8888`.
 
@@ -53,7 +53,7 @@ The installer:
 - sets up the `beaglemusic` systemd service, a weekly yt-dlp update (Mondays around 4 am), and nginx on port 8888, plus 8443 for HTTPS. Ports 80 and 8080 are left alone;
 - makes the HTTPS certificate, see below.
 
-Running `install.sh` again updates an existing install and keeps the config, the password and the library. Rerun it after editing the page in `site/`: the installer builds it again (`bundle.py`) and pre-compresses it for nginx.
+Running `install.sh` again updates an existing install and keeps the config and the library. Rerun it after editing the page in `site/`: the installer builds it again (`bundle.py`) and pre-compresses it for nginx.
 
 ### What lives where
 
@@ -65,7 +65,7 @@ The board keeps the code apart from what it runs and stores:
 | `~/beaglemusic` | The installed service (`beaglemusic/`), `config.json`, the profiles (`data/`) and the daily backups (`backups/`) | Profiles, settings and backups are gone |
 | `~/www` | The page, the music, covers, photos and `library.json` | The library is gone |
 
-`install.sh` copies the code from the clone into the other two. The service runs the copy, so a `git pull` changes nothing until the next install, and the profiles and the password never sit in a folder that git can commit or clean. systemd also lets the service write only to `data/`, `backups/` and `~/www`, never to its own code.
+`install.sh` copies the code from the clone into the other two. The service runs the copy, so a `git pull` changes nothing until the next install, and the profiles and the settings never sit in a folder that git can commit or clean. systemd also lets the service write only to `data/`, `backups/` and `~/www`, never to its own code.
 
 ### Update
 
@@ -95,7 +95,6 @@ Run `git checkout main` before the next `git pull`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `password` | random | Admin password for edits (track info, playlists, playlist covers, deleting profiles) |
 | `library_dir` | `~/www` | Where the library and media files live |
 | `min_free_mb` | 150 | Downloads are refused below this much free space |
 | `youtube_api_key` | empty | Optional YouTube Data API v3 key. Searches are faster with it; the free quota allows about 100 searches a day. Without it, yt-dlp searches |
@@ -104,15 +103,14 @@ Run `git checkout main` before the next `git pull`.
 | `backup_to` | empty | A folder on a USB drive or network share that gets a copy of everything, see [Backup to a drive](#backup-to-a-drive) |
 | `allowed_hosts` | `[]` | Extra domain names the site may be opened under. IP addresses, plain names such as `beaglebone`, `*.local`, `*.lan`, `*.home.arpa` and `*.ts.net` (Tailscale) already work |
 
-Playing, searching, adding and deleting tracks, and changing artist photos, are open to every device on the network. Profiles have no password either: anyone can pick, create or rename one, and only deleting one asks for the admin password. Keep the site on your home network and do not expose it to the Internet.
+There is no password: every device that can reach the board can play, add, edit and delete tracks, playlists and profiles. Keep the site on your home network and do not expose it to the Internet.
 
 ## Security
 
 - The API refuses requests that a browser sends on behalf of another website, and requests for a domain name it does not know.
 - A Content-Security-Policy lets the page run only its own scripts from the board, and load images only from the board, YouTube and Deezer.
-- After 10 wrong passwords, a device has to wait 5 minutes.
 - systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
-- On port 8888 (plain HTTP), the admin password crosses the network unencrypted. Port 8443 encrypts everything.
+- On port 8888 (plain HTTP), the music and the listening data cross the network unencrypted. Port 8443 encrypts everything.
 
 ### HTTPS
 
@@ -175,7 +173,7 @@ Same page and same service, without the board. Useful to work on the page or try
 
 1. Install Python 3, then `pip install -U yt-dlp`, and Node 22 or later.
 2. Run `python dev.py` (or double-click `dev.bat` on Windows).
-3. Open `http://localhost:8888`. The password is `dev`.
+3. Open `http://localhost:8888`.
 
 The page is put together from `site/` on every reload, so edits show up at once. Offline listening works there too: browsers treat `localhost` as secure. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
 

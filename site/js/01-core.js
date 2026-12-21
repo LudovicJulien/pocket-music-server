@@ -119,6 +119,6 @@ async function loadLib(){
  try{const r=await fetch('library.json',{cache:'no-cache'});setBoardDown(!r.ok||r.headers.get('X-BM-Cache')==='1');if(!r.ok)return false;const d=await r.json(),raw=JSON.stringify(d);
   if(raw===libRaw)return false;setLib(d);libRaw=raw;store.set('bm_lib',d);offSync();return true}catch(e){setBoardDown(true);return false}
 }
-async function api(p,o){o=o||{};const h=Object.assign({},o.headers||{});const pw=sess.get('pw');if(pw)h['X-Password']=pw;
+async function api(p,o){o=o||{};const h=Object.assign({},o.headers||{});
  const r=await fetch('api/'+p,Object.assign({},o,{headers:h}));let d={};try{d=await r.json()}catch(e){}
- if(!r.ok){if(r.status===403)sess.set('pw','');throw new Error(d.error||('Error '+r.status))}return d}
+ if(!r.ok){throw new Error(d.error||('Error '+r.status))}return d}
