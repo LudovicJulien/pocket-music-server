@@ -93,7 +93,7 @@ h2.sec{font-size:20px;font-weight:700;letter-spacing:-.01em;margin:30px 0 14px}
 .card .s{color:var(--dim);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.round .cv{border-radius:50%}
 
-.list{display:flex;flex-direction:column}
+.list{display:flex;flex-direction:column}.lz{display:block;height:1px;grid-column:1/-1}
 .row{display:grid;grid-template-columns:34px 42px minmax(0,1fr) minmax(0,.7fr) 30px 46px 30px;gap:12px;align-items:center;padding:7px 10px;border-radius:8px;cursor:default;border-bottom:1px solid var(--line)}
 /* long lists: only visible rows are rendered, except in playlists, whose rows are dragged */
 .list:not([data-pl]) .row{content-visibility:auto;contain-intrinsic-size:auto 57px}
@@ -837,7 +837,19 @@ function row(t,i,grip){const on=cur()&&cur().id===t.id;
  <button class="fav${favs.has(t.id)?' on':''}" data-fav="${esc(t.id)}" aria-label="Favourite">${ic.heart}</button>
  <div class="rd">${fmt(t.duration)}</div>
  <button class="more" data-more="${esc(t.id)}" aria-label="More options for ${esc(t.title)}" aria-haspopup="menu">${ic.more}</button></div>`}
-function list(tr,pl){shown=tr;return `<div class="list"${pl?` data-pl="${esc(pl)}"`:''}>${tr.map((t,i)=>row(t,i,!!pl)).join('')}</div>`}
+/* Long lists are drawn in parts: the first one with the page, the next ones as the end comes near. lz holds the lists of the
+   current page; the parts already drawn are drawn again at once when the page comes back, so that it keeps its height. */
+const LZ_ROWS=60,LZ_CARDS=40;let lz=[],lzKeep=null;
+function lazy(items,fn,size){const k=lz.length,n=Math.min(items.length,Math.max(size,(lzKeep&&lzKeep[k])||0));lz.push({items,fn,size,n});
+ return items.slice(0,n).map(fn).join('')+(n<items.length?`<i class="lz" data-lz="${k}"></i>`:'')}
+const lzIO=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting)lzMore(e.target)}),{root:$('#main'),rootMargin:'1500px 0px'});
+function lzMore(el){const l=lz[el.dataset.lz];if(!l||!el.isConnected||el.closest('.sorting'))return;
+ /* new cards take their place without the entrance of the page */
+ $('#view').classList.remove('stag');
+ const from=l.n;l.n=Math.min(l.items.length,from+l.size);el.insertAdjacentHTML('beforebegin',l.items.slice(from,l.n).map((x,i)=>l.fn(x,from+i)).join(''));
+ lzIO.unobserve(el);if(l.n<l.items.length)lzIO.observe(el);else el.remove()}
+const lzBind=()=>{lzIO.disconnect();$$('#view .lz').forEach(e=>lzIO.observe(e))};
+function list(tr,pl){shown=tr;return `<div class="list"${pl?` data-pl="${esc(pl)}"`:''}>${lazy(tr,(t,i)=>row(t,i,!!pl),LZ_ROWS)}</div>`}
 function actions(){return `<div class="btns duo"><button class="btn" data-playall>${ic.play}Play</button><button class="btn" data-shufall>${ic.shuf}Shuffle</button></div>`}
 const PRESETS=['presets/p1.svg','presets/p2.svg','presets/p3.svg','presets/p4.svg','presets/p5.svg'];
 const JH={'Content-Type':'application/json'};
@@ -925,6 +937,7 @@ function homeData(){const now=Date.now(),day=Math.floor(now/864e5);
  const top=ps.filter(x=>x.p.n>=2).sort((a,b)=>b.p.n-a.p.n||b.p.last-a.p.last).slice(0,12).map(x=>x.t);
  const red=lib.length>=6?lib.filter(t=>{const p=plays[t.id];return !p||now-p.last>14*864e5}).map(t=>({t,k:hh(t.id+day)})).sort((a,b)=>a.k-b.k).slice(0,12).map(x=>x.t):[];
  return homeCtx={recent,top,red}}
+const LIB_RECENT=20;
 const V={
  home(){if(!lib.length)return instHint()+acctCard()+empty();
   const rec=lib.slice().reverse(),h=rec[0],hd=homeData();
@@ -942,9 +955,9 @@ const V={
  library(){if(!lib.length)return empty();
   const cats=[['#playlists','Playlists','list'],['#artists','Artists','user'],['#albums','Albums','disc'],['#songs','Songs','note'],['#favs','Favourites','heart']];
   return `<h1 class="vt">Library</h1><nav class="libcats">${cats.map(c=>`<a href="${c[0]}">${ic[c[2]]}<span>${c[1]}</span><i class="chev">${ic.chev}</i></a>`).join('')}</nav>
-  <h2 class="sec">Recently added</h2><div class="grid">${albumsOf(lib.slice().reverse()).slice(0,40).map(albumCard).join('')}</div>`},
- albums(){if(!lib.length)return empty();const a=albumsOf(lib);shown=a.flatMap(x=>x.tracks);return `<h1 class="vt">Albums</h1>${actions()}<div class="grid">${a.map(albumCard).join('')}</div>`},
- artists(){if(!lib.length)return empty();const a=artistsOf(lib);shown=a.flatMap(x=>x.tracks);return `<h1 class="vt">Artists</h1>${actions()}<div class="grid">${a.map(artistCard).join('')}</div>`},
+  <h2 class="sec">Recently added</h2><div class="grid">${albumsOf(lib.slice().reverse()).slice(0,LIB_RECENT).map(albumCard).join('')}</div>`},
+ albums(){if(!lib.length)return empty();const a=albumsOf(lib);shown=a.flatMap(x=>x.tracks);return `<h1 class="vt">Albums</h1>${actions()}<div class="grid">${lazy(a,albumCard,LZ_CARDS)}</div>`},
+ artists(){if(!lib.length)return empty();const a=artistsOf(lib);shown=a.flatMap(x=>x.tracks);return `<h1 class="vt">Artists</h1>${actions()}<div class="grid">${lazy(a,artistCard,LZ_CARDS)}</div>`},
  favs(){const tr=lib.filter(t=>favs.has(t.id));
   if(!tr.length)return `<h1 class="vt">Favourites</h1><p class="sub">Tap the heart on a song to find it here.</p>`;
   return `<h1 class="vt">Favourites</h1><p class="sub">${tr.length} song${tr.length===1?'':'s'}</p>${actions()}${list(tr)}`},
@@ -954,7 +967,7 @@ const V={
   <div class="btns alb-b"><button class="btn white" data-playall>${ic.play}Play</button><button class="btn" data-shufall>${ic.shuf}Shuffle</button></div><div class="alb-l">${list(a.tracks)}</div>`},
  artist(n){const a=artistsOf(lib).find(x=>x.name===n);if(!a)return `<h1 class="vt">Artist not found</h1>`;
   return `<div class="dh round">${av(a.name)}<div><h1>${esc(a.name)}</h1><p>${a.tracks.length} song${a.tracks.length===1?'':'s'}</p><div class="acts"><button class="btn" data-artimg="${esc(a.name)}">${ic.plus}${(artistImg[a.name]||{}).image?'Change photo':'Add a photo'}</button><button class="btn" data-artref="${esc(a.name)}">${ic.rep}Refresh photo</button>${(artistImg[a.name]||{}).image?`<button class="btn" data-artdel="${esc(a.name)}">Remove photo</button>`:''}</div></div></div><input type="file" id="artfile" accept="image/*" hidden>${actions()}${list(a.tracks)}
-  <h2 class="sec">Albums</h2><div class="grid">${albumsOf(a.tracks).map(albumCard).join('')}</div>`},
+  <h2 class="sec">Albums</h2><div class="grid">${lazy(albumsOf(a.tracks),albumCard,LZ_CARDS)}</div>`},
  search(q){const n=norm(q);if(!n)return searchHome();
   const tr=lib.filter(t=>norm(t.title+' '+t.artist+' '+t.album).includes(n));
   const ars=artistsOf(lib).filter(a=>norm(a.name).includes(n));
@@ -963,7 +976,7 @@ const V={
   const tot=tr.length+ars.length+als.length+pls.length;
   const sh=(t,a,f)=>a.length?`<h2 class="sec">${t}</h2><div class="shelf">${a.slice(0,12).map(f).join('')}</div>`:'';
   return `<h1 class="vt">Search</h1><p class="sub">${tot?tot+' result'+(tot===1?'':'s'):'&nbsp;'}</p>`+(tot?sh('Artists',ars,artistCard)+sh('Albums',als,albumCard)+sh('Playlists',pls,plCard)+(tr.length?`<h2 class="sec">Songs</h2>${list(tr)}`:''):`<p class="sub">No results. Try another word, or <a href="#add" style="color:var(--accent)">add what you’re looking for</a>.</p>`)},
- playlists(){return `<h1 class="vt">Playlists</h1><p class="sub">${playlists.length?playlists.length+' playlist'+(playlists.length===1?'':'s'):'Create your first playlist to group your songs.'}</p><div class="btns"><button class="btn pri" data-newpl>${ic.plus}New playlist</button></div>${playlists.length?`<div class="grid" style="margin-top:18px">${playlists.map(plCard).join('')}</div>`:''}`},
+ playlists(){return `<h1 class="vt">Playlists</h1><p class="sub">${playlists.length?playlists.length+' playlist'+(playlists.length===1?'':'s'):'Create your first playlist to group your songs.'}</p><div class="btns"><button class="btn pri" data-newpl>${ic.plus}New playlist</button></div>${playlists.length?`<div class="grid" style="margin-top:18px">${lazy(playlists,plCard,LZ_CARDS)}</div>`:''}`},
  playlist(id){const p=playlists.find(x=>x.id===id);if(!p)return `<h1 class="vt">Playlist not found</h1><p class="sub"><a href="#playlists" style="color:var(--accent)">See my playlists</a></p>`;
   const tr=pTracks(p),d=tr.reduce((s,t)=>s+(t.duration||0),0);
   return `<div class="dh">${plcv(p)}<div><h1>${esc(p.name)}</h1><p>${tr.length} song${tr.length===1?'':'s'}${tr.length?', '+Math.max(1,Math.round(d/60))+' min':''}</p><div class="acts"><button class="btn" data-editpl="${esc(p.id)}">${ic.edit}Edit</button><button class="btn outred" data-delpl="${esc(p.id)}">${ic.trash}Delete playlist</button></div></div></div>
@@ -1064,7 +1077,7 @@ const VTITLE={home:'Home',library:'Library',albums:'Albums',artists:'Artists',so
 const hname=h=>{const i=h.indexOf('/');return i<0?h:h.slice(0,i)};
 function trackNav(h){const n=navStack.length;if(n>1&&navStack[n-2]===h){navStack.pop();return 'back'}if(navStack[n-1]!==h)navStack.push(h);if(navStack.length>60)navStack.shift();return 'fwd'}
 const VT=!!document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches;
-const DETAIL=new Set(['album','artist','playlist']),scrollMemo=new Map(),visited=new Set();let lastHash='';
+const DETAIL=new Set(['album','artist','playlist']),scrollMemo=new Map(),visited=new Set();let lastHash='',lastQ='';
 /* an album can be on several shelves: remember which of its cards was tapped */
 const cardIdx=new Map(),cardsFor=h=>$$('#view a.card').filter(a=>a.getAttribute('href')===h),cardFor=h=>{const c=cardsFor(h);return c[cardIdx.get(h)||0]||c[0]};
 let lastTap=-1e4;
@@ -1103,7 +1116,7 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  clearTimeout(jobTimer);if(pv){pv.pause();pv=null}
  const hash=location.hash||'#home',prev=lastHash,main=$('#main');
  const key=name+'\u0001'+(name==='search'?'':rarg),changed=key!==lastKey;
- if(changed&&prev)scrollMemo.set(prev,{y:main.scrollTop,x:$$('#view .shelf').map(e=>e.scrollLeft)});
+ if(changed&&prev)scrollMemo.set(prev,{y:main.scrollTop,x:$$('#view .shelf').map(e=>e.scrollLeft),n:lz.map(l=>l.n)});
  const dir=trackNav(hash.slice(1)||'home');lastHash=hash;
  const back=changed&&dir==='back',still=changed&&!!prev&&uaSlid,swipe=changed&&swiped;uaSlid=swiped=false;
  /* the entrance is for a first visit: played again, it reads as a flash */
@@ -1114,7 +1127,10 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  if(VT&&changed&&prev&&!still){if(opening){const c=cardFor(hash);src=c&&$('.cv',c)}else if(closing)src=$('#view .dh>.cv')}
  const render=()=>{
   if(changed){dockMin(false);main.style.transform='';document.body.classList.toggle('bgcut',!!src||swipe||still)}
-  const fn=V[name]||V.home,v=$('#view');let html=(V[name]?backBtn(name):'')+fn(rarg);
+  const fn=V[name]||V.home,v=$('#view');
+  /* a new search starts from the first part again */
+  lzKeep=back?(scrollMemo.get(hash)||{}).n:changed||(name==='search'&&lastQ!==rarg)?null:lz.map(l=>l.n);lastQ=rarg;lz=[];
+  let html=(V[name]?backBtn(name):'')+fn(rarg);
   if(back||still)html=html.replaceAll(' loading="lazy"',' decoding="sync"');
   v.classList.toggle('still',back||still||!changed);v.classList.toggle('stag',changed&&!back&&!still&&!again);v.classList.remove('enter');
   v.innerHTML=html;lastKey=key;
@@ -1134,7 +1150,7 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  if(name==='add')initAdd();
  if(name==='playlist'){const l=$('#view .list[data-pl]');if(l){const pid=l.dataset.pl;sortable(l,'.row',$('#main'),(f,t)=>dropPl(pid,f,t))}}
  if(name==='recap')$$('[data-count]').forEach(countUp);
- cfBind($('#view'));
+ cfBind($('#view'));lzBind();
  if(name==='home')loadDisc();
  if(name==='home'&&lib.length)tintFor(lib[lib.length-1]).then(c=>{const e=$('#hero');if(e)e.style.setProperty('--c',c)})};
  /* a page swiped away fades from where the finger left it, even without a cover to send back */
