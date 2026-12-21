@@ -1240,7 +1240,7 @@ function saveResume(force){const t=cur();if(!t||restoring||!me)return;const n=Da
  if(q.length>400){const st=Math.max(0,Math.min(qi-50,q.length-400));q=q.slice(st,st+400);i=qi-st;b=q.filter(id=>!autoIds.has(id))}
  PD.resume={q,b,i,t:+(audio.currentTime||0).toFixed(1),sh:shuffle,rp:repeat,ts:n};store.set('rs:'+me.id,PD.resume);
  if(force){pdDirty=false;PD.ts=n;store.set('pd:'+me.id,PD);schedulePush(1500)}
- else if(pdDirty&&n-lastFlush>15000){lastFlush=n;pdDirty=false;PD.ts=n;store.set('pd:'+me.id,PD);schedulePush(8000)}}
+ else if(pdDirty&&n-lastFlush>60000){lastFlush=n;pdDirty=false;PD.ts=n;store.set('pd:'+me.id,PD);schedulePush(8000)}}
 function restore(force){const r=PD.resume;if(!r||!Array.isArray(r.q))return;if(!force&&cur())return;if(force&&!audio.paused)return;
  if(restoring&&restoreFn){audio.removeEventListener('loadedmetadata',restoreFn);restoring=false;restoreFn=null}xfCancel();
  const cid=r.q[r.i],t=byId.get(cid);if(!t)return;

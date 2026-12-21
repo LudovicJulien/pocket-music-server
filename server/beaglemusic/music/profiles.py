@@ -1,8 +1,14 @@
-"""Listener profiles (data/profiles/index.json) and each profile's listening data (data/profiles/<id>.json)."""
+"""Listener profiles (data/profiles/index.json) and each profile's listening data (data/profiles/<id>.json).
+
+A phone often sends its listening data while music plays. To spare the SD card the data stays in memory and is written
+every WRITE_EVERY_S, and when the service stops. After a power cut the phone, which keeps its own copy, sends it again
+because the board's is older.
+"""
 
 import os
 import re
 import threading
+import time
 
 from ..core import config, storage
 from ..core.errors import NotFound
@@ -10,7 +16,9 @@ from .playlists import clean_name
 
 MAX_PROFILES = 12
 DATA_MAX_BYTES = 256 * 1024
+WRITE_EVERY_S = 30 * 60
 LOCK = threading.Lock()
+_held = {}  # profile id -> data not written yet
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -75,6 +83,7 @@ def apply(d):
         if action == "delete":
             profiles.remove(profile)
             storage.write_json(_index(), {"profiles": profiles})
+            _held.pop(pid, None)
             storage.remove_quietly(os.path.join(folder(), pid + ".json"))
             return {"ok": True}
         raise ValueError("Unknown action.")
@@ -156,11 +165,34 @@ def _data_path(pid):
 
 
 def get_data(pid):
-    return storage.read_json(_data_path(pid), dict(EMPTY_DATA))
+    path = _data_path(pid)
+    with LOCK:
+        held = _held.get(pid)
+        return held if held is not None else storage.read_json(path, dict(EMPTY_DATA))
 
 
 def put_data(pid, blob):
-    path, clean = _data_path(pid), clean_data(blob)
+    clean = clean_data(blob)
     with LOCK:
-        storage.write_json(path, clean)
+        _data_path(pid)  # inside the lock: a profile deleted meanwhile must not come back
+        _held[pid] = clean
     return {"ok": True}
+
+
+def flush():
+    """Write the data held in memory. Data that cannot be written stays held for the next time."""
+    with LOCK:
+        for pid in list(_held):
+            path = os.path.join(folder(), pid + ".json")
+            if storage.read_json(path, None) != _held[pid]:
+                storage.write_json(path, _held[pid])
+            del _held[pid]
+
+
+def run_forever():
+    while True:
+        time.sleep(WRITE_EVERY_S)
+        try:
+            flush()
+        except OSError as e:
+            print(f"Profiles not written: {e}", flush=True)

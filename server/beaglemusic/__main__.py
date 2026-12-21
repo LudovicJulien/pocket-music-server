@@ -1,10 +1,12 @@
 import os
+import signal
+import sys
 import threading
 from http.server import ThreadingHTTPServer
 
 from . import api
 from .core import config
-from .music import artists, library
+from .music import artists, library, profiles
 from .system import backups, media
 from .youtube import downloads, ytdlp
 
@@ -22,9 +24,17 @@ def main():
     ytdlp.start_workers()
     threading.Thread(target=media.run_forever, daemon=True).start()
     threading.Thread(target=backups.run_forever, daemon=True).start()
+    threading.Thread(target=profiles.run_forever, daemon=True).start()
     server = ThreadingHTTPServer((config.CFG["listen"], int(config.CFG["port"])), api.Handler)
     print(f"BeagleMusic API on {config.CFG['listen']}:{config.CFG['port']}", flush=True)
-    server.serve_forever()
+    # systemd stops the service with SIGTERM: leave through the finally below
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        profiles.flush()
 
 
 if __name__ == "__main__":

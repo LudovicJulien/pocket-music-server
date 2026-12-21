@@ -150,7 +150,7 @@ python3 -m unittest discover -s tests
 ruff check . && ruff format --check .
 ```
 
-`tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers metadata cleanup, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
+`tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers the page's security policy, metadata cleanup, delayed profile writes, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
 
 ## Troubleshooting
 

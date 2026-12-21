@@ -204,7 +204,7 @@ server {
     gzip_static on;
     gzip_types text/css application/javascript application/json application/manifest+json image/svg+xml;
     # buffered to spare the SD card
-    access_log /var/log/nginx/access.log combined buffer=32k flush=5m;
+    access_log /var/log/nginx/access.log combined buffer=64k flush=30m;
 
     include /etc/nginx/snippets/beaglemusic-headers.conf;
 

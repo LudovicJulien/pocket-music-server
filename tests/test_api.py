@@ -411,6 +411,21 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(post({"action": "delete", "id": pid}, auth=True)[0], 200)
         self.assertEqual(self.srv.call("GET", "/api/profiles")[1]["profiles"], [])
 
+    def test_listening_data_is_written_when_the_service_stops(self):
+        _, d = self.srv.call("POST", "/api/profiles", {"action": "create", "name": "Wear", "color": "#112233"})
+        url = "/api/profile-data?id=" + d["profile"]["id"]
+        files = [os.path.join(p, f) for p, _, names in os.walk(self.srv.base) for f in names]
+        for n in range(1, 4):
+            self.srv.call("POST", url, {"ts": n, "plays": {"a": {"n": n, "last": 1}}})
+        name = d["profile"]["id"] + ".json"
+        self.assertEqual(files, [os.path.join(p, f) for p, _, names in os.walk(self.srv.base) for f in names])
+        self.assertEqual(self.srv.call("GET", url)[1]["ts"], 3)
+        self.srv.stop()
+        self.assertIn(name, [f for _, _, names in os.walk(self.srv.base) for f in names])
+        self.srv.start()
+        self.assertEqual(self.srv.call("GET", url)[1]["plays"], {"a": {"n": 3, "last": 1}})
+        self.srv.call("POST", "/api/profiles", {"action": "delete", "id": d["profile"]["id"]}, auth=True)
+
     def test_discover_unknown_profile_is_404(self):
         self.assertEqual(self.srv.call("GET", "/api/discover?id=00000000")[0], 404)
 

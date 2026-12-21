@@ -31,6 +31,7 @@ def backup_today():
     except library.LibraryCorrupt as e:
         print(f"Backup skipped: {e}", flush=True)
         return
+    profiles.flush()
     tmp = dst + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)

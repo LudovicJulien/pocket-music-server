@@ -39,6 +39,41 @@ class PagePolicyTest(unittest.TestCase):
         self.assertNotRegex(self.html, r"<[a-z][^>]*\son[a-z]+=[\"']")
 
 
+class ProfileWritesTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        for patch in (mock.patch.dict(config.CFG, data_dir=self.dir), mock.patch.dict(profiles._held, clear=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.pid = profiles.apply({"action": "create", "name": "A", "color": "#112233"})["profile"]["id"]
+
+    def test_many_saves_make_one_write(self):
+        with mock.patch.object(storage, "write_json", wraps=storage.write_json) as write:
+            for ts in range(1, 50):
+                profiles.put_data(self.pid, {"ts": ts})
+            self.assertEqual(write.call_count, 0)
+            profiles.flush()
+            profiles.put_data(self.pid, {"ts": 49})
+            profiles.flush()
+            self.assertEqual(write.call_count, 1)
+        self.assertEqual(profiles.get_data(self.pid)["ts"], 49)
+
+    def test_a_failed_write_is_tried_again(self):
+        profiles.put_data(self.pid, {"ts": 7})
+        with mock.patch.object(storage, "write_json", side_effect=OSError), self.assertRaises(OSError):
+            profiles.flush()
+        profiles.flush()
+        self.assertFalse(profiles._held)
+        self.assertEqual(profiles.get_data(self.pid)["ts"], 7)
+
+    def test_a_deleted_profile_does_not_come_back(self):
+        profiles.put_data(self.pid, {"ts": 7})
+        profiles.apply({"action": "delete", "id": self.pid})
+        profiles.flush()
+        self.assertEqual(os.listdir(profiles.folder()), ["index.json"])
+
+
 class MetadataTest(unittest.TestCase):
     def test_labels_are_dropped_from_artist_lists(self):
         self.assertEqual(metadata.split_artists("CircoLoco Records et Prospa"), ["Prospa"])
