@@ -53,7 +53,7 @@ function cfDraw(sh){if(!CF.matches){sh.querySelectorAll(':scope>.card').forEach(
  const w=sh.clientWidth,sl=sh.scrollLeft,cards=sh.querySelectorAll(':scope>.card');if(!w||!cards.length)return;
  const cw=cards[0].offsetWidth,focal=sl+cw/2+4;
  cards.forEach(c=>{const ctr=c.offsetLeft+c.offsetWidth/2,d=(ctr-focal)/w;          // 0 = leftmost card (flat), >0 toward the right, <0 leaving on the left
-  if(ctr<sl-cw||ctr>sl+w+cw){if(c.style.transform){c.style.transform='';c.style.opacity=''}return}
+  if(ctr<sl-cw||ctr>sl+w+cw||c.classList.contains('vt-hero')){if(c.style.transform){c.style.transform='';c.style.opacity=''}return}
   if(d>=0){const k=Math.min(d,1.2);c.style.transformOrigin='0% 50%';
    c.style.transform=`perspective(700px) rotateY(${(-k*24).toFixed(2)}deg) scale(${(1-k*.12).toFixed(3)})`;c.style.opacity=''}
   else{const k=Math.min(-d,1);c.style.transformOrigin='100% 50%';

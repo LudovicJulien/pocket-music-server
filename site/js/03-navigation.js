@@ -42,7 +42,8 @@ let flight=null,flying=null;
 function fly(el){if(flying)flying.style.viewTransitionName='';flying=el;if(el)el.style.viewTransitionName='hero'}
 /* the background reaches its final colour at once, before the transition photographs the new page */
 const bgSettled=async wait=>{await Promise.race([Promise.all([tinted,wait]),sleep(160)]);void getComputedStyle($('#pgbg')).opacity;document.body.classList.remove('bgcut')};
-function land(){flight=null;fly(null);$$('#view .vt-hero').forEach(c=>c.classList.remove('vt-hero'))}
+function land(){flight=null;fly(null);$$('#view .vt-hero').forEach(c=>{c.classList.remove('vt-hero');
+ const sh=c.closest('.shelf.cf');if(!sh)return;c.classList.add('tilting');cfDraw(sh);setTimeout(()=>c.classList.remove('tilting'),400)})}
 /* let the visible covers decode before the transition photographs the page */
 const settle=()=>Promise.race([Promise.all($$('#view .cv img').filter(inView).map(i=>i.decode().catch(()=>{}))),sleep(160)]);
 function backBtn(name){if(!PARENT[name])return '';const prev=navStack.length>1?hname(navStack[navStack.length-2]):PARENT[name];
@@ -98,7 +99,7 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
    if(m)$$('#view .shelf').forEach((e,i)=>{if(m.x[i]){e.scrollLeft=m.x[i];cfDraw(e)}});
    if(!src&&!still&&!swipe&&!again){void v.offsetWidth;v.classList.add('enter')}}
   if(src){const c=opening?null:cardFor(prev),d=opening?$('#view .dh>.cv'):c&&$('.cv',c),ok=d&&inView(d);
-   if(ok&&c)c.classList.add('vt-hero');fly(ok?d:null);
+   if(ok&&c){c.classList.add('vt-hero');c.style.transform='';c.style.opacity=''}fly(ok?d:null);
    /* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
       or onto a smaller one in its place when the card is not on screen. */
    if(zoom){const {s,A,C}=zoom,T=ok?d.getBoundingClientRect():{left:C.left+C.width*.2,top:C.top+C.width*.2,width:C.width*.6},k=T.width/C.width,r=document.documentElement.style;
@@ -114,10 +115,12 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  if(name==='home'&&lib.length)tintFor(lib[lib.length-1]).then(c=>{const e=$('#hero');if(e)e.style.setProperty('--c',c)})};
  /* a page swiped away fades from where the finger left it, even without a cover to send back */
  if(src||(VT&&swipe)){fly(src);
-  const H=document.documentElement;H.classList.add('vt');
+  const H=document.documentElement;H.classList.add('vt');H.classList.toggle('vt-tap',!swipe);
+  /* Safari flies the cover without the tilt of its card: a card of a tilted shelf goes flat while its cover leaves */
+  const sc=opening&&src&&src.closest('.shelf.cf>.card');if(sc){sc.style.transform='';sc.style.opacity=''}
   try{const t=flight=document.startViewTransition(()=>{render();return bgSettled(back?settle():null)});
-   t.finished.finally(()=>{if(flight===t){land();H.classList.remove('vt')}})}
-  catch(e){H.classList.remove('vt');land();render();bgSettled()}}
+   t.finished.finally(()=>{if(flight===t){land();H.classList.remove('vt','vt-tap')}})}
+  catch(e){H.classList.remove('vt','vt-tap');land();render();bgSettled()}}
  else{render();bgSettled()}}
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.

@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +18,7 @@ sys.path[:0] = [os.path.join(ROOT, "server"), ROOT]
 import bundle  # noqa: E402
 import csp  # noqa: E402
 
+from beaglemusic import __main__ as main_module  # noqa: E402
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
@@ -339,6 +342,19 @@ class SquareCoverTest(unittest.TestCase):
         kept, dropped = library.tracks()
         self.assertEqual(kept["color"], "#ff8000")
         self.assertFalse(any(k in dropped for k in made))
+
+
+class QuietServerTest(unittest.TestCase):
+    def test_a_connection_the_browser_drops_prints_nothing(self):
+        server = main_module.QuietServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        self.addCleanup(server.server_close)
+        for error, printed in ((ConnectionResetError(104, "reset"), ""), (ValueError("bug"), "ValueError")):
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                try:
+                    raise error
+                except Exception:
+                    server.handle_error(None, ("127.0.0.1", 1))
+            self.assertIn(printed, err.getvalue()) if printed else self.assertEqual(err.getvalue(), "")
 
 
 class CertificateTest(unittest.TestCase):

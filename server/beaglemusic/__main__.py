@@ -11,6 +11,14 @@ from .system import backups, media
 from .youtube import downloads, ytdlp
 
 
+class QuietServer(ThreadingHTTPServer):
+    """A browser closes the connections it keeps open whenever it likes: that is no error worth a traceback."""
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def main():
     config.load()
     for folder in ("music", "covers", "thumbs", "artists", "playlists"):
@@ -25,7 +33,7 @@ def main():
     threading.Thread(target=media.run_forever, daemon=True).start()
     threading.Thread(target=backups.run_forever, daemon=True).start()
     threading.Thread(target=profiles.run_forever, daemon=True).start()
-    server = ThreadingHTTPServer((config.CFG["listen"], int(config.CFG["port"])), api.Handler)
+    server = QuietServer((config.CFG["listen"], int(config.CFG["port"])), api.Handler)
     print(f"BeagleMusic API on {config.CFG['listen']}:{config.CFG['port']}", flush=True)
     watchdog.start(config.CFG["listen"], int(config.CFG["port"]))
     # systemd stops the service with SIGTERM: leave through the finally below

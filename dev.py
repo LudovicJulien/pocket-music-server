@@ -73,6 +73,14 @@ def prepare():
     return conf, run_cfg
 
 
+class QuietServer(ThreadingHTTPServer):
+    """A browser closes the connections it keeps open whenever it likes: that is no error worth a traceback."""
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 class Front(BaseHTTPRequestHandler):
     """Stands in for nginx: static files with Range support, and /api/ forwarded to the Python server."""
 
@@ -161,7 +169,7 @@ def main():
     time.sleep(1.0)
     if api.poll() is not None:
         sys.exit(f"The Python server did not start. Port {API_PORT} may already be in use.")
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Front)
+    server = QuietServer(("127.0.0.1", PORT), Front)
     has_ytdlp = shutil.which(conf.get("ytdlp") or "yt-dlp") is not None
     has_js = bool(shutil.which("node") or shutil.which("deno"))
     search = (

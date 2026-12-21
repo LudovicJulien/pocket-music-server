@@ -63,6 +63,15 @@ main{overscroll-behavior:contain;overflow-x:hidden}
 /* View Transitions: Safari 18+, Chrome Android */
 ::view-transition-group(hero){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.26s}
+/* A page opened or closed with a tap fades through dark: the old one is gone before the new one comes, so their
+   texts never show over each other, while the cover flies and the dock stays. Swipes keep the cross-fade, which
+   starts from the page behind already in view. */
+html.vt-tap::view-transition-old(root){animation:vtout .14s cubic-bezier(.4,0,1,1) both}
+html.vt-tap::view-transition-new(root){animation:vtin .3s cubic-bezier(0,0,.2,1) .14s both}
+@keyframes vtout{to{opacity:0}}
+@keyframes vtin{from{opacity:0;transform:translateY(8px)}}
+/* a card of a tilted shelf takes its tilt back once the cover has landed on it, flat */
+.shelf.cf>.card.tilting{transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
 ::view-transition-old(hero),::view-transition-new(hero){height:100%;object-fit:cover}
 /* a page swiped away shrinks into the card it was opened from, while its cover lands on the card's (see route()) */
 ::view-transition-group(page){animation:none}
