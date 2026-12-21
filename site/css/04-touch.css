@@ -67,6 +67,11 @@ main{overscroll-behavior:contain;overflow-x:hidden}
 /* a page swiped away shrinks into the card it was opened from, while its cover lands on the card's (see route()) */
 ::view-transition-group(page){animation:none}
 ::view-transition-old(page){transform-origin:0 0;animation:pgzoom .46s cubic-bezier(.32,.72,0,1) both}
+/* The dock and the player stay above the pages as they move, each as its own layer. Safari leaves the blur behind the glass out of
+   the pictures it animates, so during a page change the glass gets a solid tint that looks like the blurred one. */
+@media (pointer:coarse){#tabbar{view-transition-name:dock}#player{view-transition-name:mini}}
+::view-transition-group(dock),::view-transition-group(mini){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
+@supports (-webkit-touch-callout:none){html.vt .glass,html.vt .player{background-color:rgba(26,26,28,.94)}}
 @keyframes pgzoom{55%{opacity:.12}to{transform:translate(var(--zx),var(--zy)) scale(var(--zk));opacity:0}}
 body.zooming #pgbg{opacity:0;transition:opacity .25s}
 /* the page behind, a copy kept from when it was left: still, dimmed, its card waiting for the cover */

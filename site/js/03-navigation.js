@@ -114,9 +114,10 @@ function route(){const h=decodeURIComponent(location.hash.slice(1)||'home'),i=h.
  if(name==='home'&&lib.length)tintFor(lib[lib.length-1]).then(c=>{const e=$('#hero');if(e)e.style.setProperty('--c',c)})};
  /* a page swiped away fades from where the finger left it, even without a cover to send back */
  if(src||(VT&&swipe)){fly(src);
+  const H=document.documentElement;H.classList.add('vt');
   try{const t=flight=document.startViewTransition(()=>{render();return bgSettled(back?settle():null)});
-   t.finished.finally(()=>{if(flight===t)land()})}
-  catch(e){land();render();bgSettled()}}
+   t.finished.finally(()=>{if(flight===t){land();H.classList.remove('vt')}})}
+  catch(e){H.classList.remove('vt');land();render();bgSettled()}}
  else{render();bgSettled()}}
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.
