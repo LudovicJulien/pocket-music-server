@@ -19,6 +19,10 @@ COVER_MAX_SIZE = 800
 LOUDNESS_TARGET = -14.0
 # Re-encoding takes ~2 min per track on the board: smaller deviations are left alone.
 LOUDNESS_TOLERANCE = 1.5
+# Seconds of ffmpeg allowed per second of audio, with a floor. The board re-encodes at about 1.7x real time,
+# so a one-hour mix takes some 35 minutes: a fixed 30-minute limit made it fail on every attempt.
+MEASURE_TIME = (900, 1.0)
+ENCODE_TIME = (1800, 3.0)
 # A phone may still be using the file that a new one replaces.
 OLD_FILE_GRACE_S = 900
 
@@ -202,7 +206,12 @@ def sweep_thumbs():
             storage.remove_quietly(config.library_path("thumbs", name))
 
 
-def measure_loudness(path):
+def time_limit(limits, duration):
+    floor, per_second = limits
+    return max(floor, int(per_second * (duration or 0)))
+
+
+def measure_loudness(path, duration=0):
     """(integrated loudness in LUFS, sample peak in dBFS) or None."""
     if not ffmpeg():
         return None
@@ -221,7 +230,7 @@ def measure_loudness(path):
             "null",
             "-",
         ],
-        900,
+        time_limit(MEASURE_TIME, duration),
     )
     err = r.stderr.decode("utf-8", "replace")
     summary = err[err.rfind("Summary:") :] if "Summary:" in err else ""
@@ -245,7 +254,7 @@ def normalize(track):
     The gain goes into the file rather than through Web Audio in the page: on iPhone, audio routed
     through Web Audio can stop when the screen locks."""
     src = config.library_path(track["file"])
-    measured = measure_loudness(src) if os.path.isfile(src) else None
+    measured = measure_loudness(src, track.get("duration")) if os.path.isfile(src) else None
     if not measured:
         return None
     lufs, peak = measured
@@ -280,7 +289,7 @@ def normalize(track):
                 "+faststart",
                 tmp,
             ],
-            1800,
+            time_limit(ENCODE_TIME, track.get("duration")),
         )
         if r.returncode != 0 or not os.path.isfile(tmp):
             return None
@@ -302,15 +311,27 @@ def remove_later(folder, key, rel):
 
 def sweep_loudness():
     # One track at a time: the library may change during a two-minute re-encode.
+    try:
+        _sweep_loudness()
+    finally:
+        status["current"] = ""
+
+
+def _sweep_loudness():
     while True:
-        todo = [t for t in library.tracks() if needs_loudness(t)]
+        # shortest first, so that a long mix does not hold back the songs added after it
+        todo = sorted((t for t in library.tracks() if needs_loudness(t)), key=lambda t: t.get("duration") or 0)
         if not todo or not ffmpeg():
-            status["current"] = ""
             return
         track = todo[0]
         status["current"] = track.get("title") or track["id"]
-        fields = normalize(track)
+        try:
+            fields = normalize(track)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"Loudness: {status['current']} failed ({e})", flush=True)
+            fields = None
         if not fields:
+            # left alone until the service restarts, so that one file never blocks the others
             failed_loudness.add(track["file"])
             continue
         old = None

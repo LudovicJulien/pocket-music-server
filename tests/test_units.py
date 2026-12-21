@@ -212,6 +212,45 @@ class LoudnessTest(unittest.TestCase):
         self.assertEqual(media.loudness_gain(-40.0, -30.0), 10.0)
         self.assertEqual(media.loudness_gain(10.0, 0.0), -20.0)
 
+    def test_time_limits_grow_with_the_track(self):
+        self.assertEqual(media.time_limit(media.ENCODE_TIME, 200), 1800)
+        # the one-hour mix that timed out after a fixed 30 minutes on the board
+        self.assertEqual(media.time_limit(media.ENCODE_TIME, 3702), 11106)
+        self.assertEqual(media.time_limit(media.MEASURE_TIME, None), 900)
+
+
+class LoudnessSweepTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        for patch in (
+            mock.patch.dict(config.CFG, library_dir=self.dir),
+            mock.patch.object(media, "ffmpeg", return_value="ffmpeg"),
+            mock.patch.object(media, "failed_loudness", set()),
+            mock.patch.dict(media.status, current=""),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        tracks = [("mix", 3702), ("a", 200), ("b", 186)]
+        library.save({"tracks": [{"id": i, "file": f"music/{i}.m4a", "duration": d} for i, d in tracks]})
+
+    def test_a_mix_that_times_out_does_not_hold_back_the_others(self):
+        done = []
+
+        def normalize(track):
+            done.append(track["id"])
+            if track["id"] == "mix":
+                raise subprocess.TimeoutExpired("ffmpeg", 11106)
+            return {"norm": 1, "lufs": -14.0, "gain": 0.0}
+
+        with mock.patch.object(media, "normalize", side_effect=normalize):
+            media.sweep_loudness()
+        self.assertEqual(done, ["b", "a", "mix"])
+        self.assertEqual([t.get("norm") for t in library.tracks()], [None, 1, 1])
+        self.assertEqual(media.status["current"], "")
+        # not tried again until the service restarts
+        self.assertEqual(sum(map(media.needs_loudness, library.tracks())), 0)
+
 
 class SquareCoverTest(unittest.TestCase):
     def setUp(self):
