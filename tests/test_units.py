@@ -342,6 +342,20 @@ class SquareCoverTest(unittest.TestCase):
 
 
 class CertificateTest(unittest.TestCase):
+    # a board with nothing to report
+    quiet = {
+        "temp_c": 40,
+        "disk_free_mb": 50000,
+        "mem_free_mb": 200,
+        "ytdlp_mode": "worker",
+        "ytdlp": "2026.12.01",
+        "node": True,
+        "ffmpeg": True,
+        "backup_error": "",
+        "backup_to": False,
+        "backup_last": 0,
+    }
+
     def test_days_left_on_the_board_certificate(self):
         with mock.patch.object(health, "TLS_CERT", os.path.join(ROOT, "missing.crt")):
             self.assertEqual(health._tls(), {})
@@ -354,6 +368,16 @@ class CertificateTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.assertEqual(health._tls(), {"https_port": 8443, "tls_days": 10})
+        with mock.patch.dict(health.CFG, network="tailscale"), mock.patch(
+            "builtins.open", mock.mock_open(read_data="b.t.ts.net\n")
+        ):
+            self.assertEqual(
+                health._tls(), {"https_port": 443, "https_host": "b.t.ts.net", "tls_auto": True, "tls_days": 10}
+            )
+        tailscale_soon = {"tls_days": 9, "tls_auto": True}
+        alerts = [a["msg"] for a in health._alerts(dict(self.quiet, **tailscale_soon))]
+        self.assertEqual(alerts, ["The HTTPS certificate expires in 9 days. Is the board still in the tailnet?"])
+        self.assertEqual(health._alerts(dict(self.quiet, tls_days=20, tls_auto=True)), [])
 
 
 class OffsiteBackupTest(unittest.TestCase):

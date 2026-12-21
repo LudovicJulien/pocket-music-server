@@ -54,6 +54,12 @@ case "$BACKUP_TO" in
   ""|/*) ;;
   *) echo "  backup_to must be an absolute path, such as /mnt/backup"; exit 1 ;;
 esac
+# Who may open the app: lan, every device of the home network; tailscale, only the devices of the tailnet.
+NETWORK=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('network') or 'lan')" "$APP/config.json")
+case "$NETWORK" in
+  lan|tailscale) ;;
+  *) echo "  network must be \"lan\" or \"tailscale\" in $APP/config.json, not \"$NETWORK\""; exit 1 ;;
+esac
 # The service cannot write to its own code, so the bytecode is compiled here.
 python3 -m compileall -q "$APP/beaglemusic" || true
 chown -R "$USER_NAME":"$USER_NAME" "$APP" "$SITE"
@@ -225,6 +231,65 @@ if [ ! -f "$TLS/server.crt" ] || [ "$(cat "$TLS/server.sans" 2>/dev/null)" != "$
   rm -f "$TLS/server.csr" "$TLS/server.ext"
   echo "$SANS" > "$TLS/server.sans"
 fi
+# On the tailnet, Tailscale gives a certificate that phones trust as it is, for <board>.<tailnet>.ts.net. Asked for
+# before nginx changes, so that a refusal leaves the app as it was. A timer asks again every day: Tailscale renews
+# the certificate a month before its end (it lasts 90 days).
+TS_NAME=""
+if [ "$NETWORK" = tailscale ]; then
+  command -v tailscale >/dev/null || { echo "  network is tailscale, but Tailscale is not installed (see the README)."; exit 1; }
+  TS_NAME=$(tailscale status --json 2>/dev/null \
+    | python3 -c "import json,sys;print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))" 2>/dev/null || true)
+  case "$TS_NAME" in
+    *.ts.net) ;;
+    *) echo "  The board has no name in the tailnet: is it connected (tailscale up), with MagicDNS on?"; exit 1 ;;
+  esac
+  if ! tailscale cert --cert-file "$TLS/tailscale.crt" --key-file "$TLS/tailscale.key" "$TS_NAME" >/dev/null 2>&1; then
+    echo "  Tailscale gave no certificate for $TS_NAME. In the admin console, DNS page, turn on HTTPS Certificates,"
+    echo "  then run install.sh again. Nothing was changed for nginx: the app still answers as before."
+    exit 1
+  fi
+  chmod 600 "$TLS/tailscale.key"
+  chmod 644 "$TLS/tailscale.crt"
+  echo "$TS_NAME" > "$TLS/tailscale.name"
+  cat > /opt/beaglemusic/renew-tailscale-cert.sh <<'EOF'
+#!/bin/sh
+# Asks Tailscale for the board's certificate again, and has nginx take it when it changed.
+set -e
+TLS=/etc/beaglemusic/tls
+before=$(sha256sum "$TLS/tailscale.crt")
+tailscale cert --cert-file "$TLS/tailscale.crt" --key-file "$TLS/tailscale.key" "$(cat "$TLS/tailscale.name")"
+chmod 600 "$TLS/tailscale.key"
+chmod 644 "$TLS/tailscale.crt"
+[ "$before" = "$(sha256sum "$TLS/tailscale.crt")" ] || systemctl reload nginx
+EOF
+  cat > /etc/systemd/system/beaglemusic-tailscale-cert.service <<'EOF'
+[Unit]
+Description=Renew the Tailscale certificate of BeagleMusic
+After=tailscaled.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/beaglemusic/renew-tailscale-cert.sh
+EOF
+  cat > /etc/systemd/system/beaglemusic-tailscale-cert.timer <<'EOF'
+[Unit]
+Description=Daily check of the Tailscale certificate of BeagleMusic
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now beaglemusic-tailscale-cert.timer >/dev/null 2>&1
+elif [ -f /etc/systemd/system/beaglemusic-tailscale-cert.timer ]; then
+  systemctl disable --now beaglemusic-tailscale-cert.timer >/dev/null 2>&1 || true
+fi
+
 # only the authority's certificate goes on the site, never its key
 openssl x509 -in "$TLS/ca.crt" -outform der -out "$SITE/beaglemusic-ca.crt"
 chmod 644 "$SITE/beaglemusic-ca.crt"
@@ -241,7 +306,7 @@ EOF
 # The site itself, written by its own script so that the tests can check it with nginx. A site that nginx
 # refuses would stop nginx at the next boot: the previous one is put back.
 NGINX_SITE=/etc/nginx/sites-available/beaglemusic
-SITE="$SITE" TLS="$TLS" sh "$HERE/nginx-site.sh" > "$NGINX_SITE.new"
+SITE="$SITE" TLS="$TLS" NETWORK="$NETWORK" TS_NAME="$TS_NAME" sh "$HERE/nginx-site.sh" > "$NGINX_SITE.new"
 [ -f "$NGINX_SITE" ] && cp "$NGINX_SITE" "$NGINX_SITE.old"
 mv "$NGINX_SITE.new" "$NGINX_SITE"
 # Earlier versions named this site "monsite". Both would listen on port 8888.
@@ -287,6 +352,11 @@ fi
 timedatectl set-ntp true 2>/dev/null || true
 
 echo "BeagleMusic is installed."
-echo "Open:  http://$(hostname | tr 'A-Z' 'a-z').local:8888"
-echo "  or:  http://$(hostname -I | awk '{print $1}'):8888"
-echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr 'A-Z' 'a-z').local:8443"
+if [ "$NETWORK" = tailscale ]; then
+  echo "Open, from a device of your tailnet:  https://$TS_NAME"
+  echo "Other devices are refused."
+else
+  echo "Open:  http://$(hostname | tr 'A-Z' 'a-z').local:8888"
+  echo "  or:  http://$(hostname -I | awk '{print $1}'):8888"
+  echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr 'A-Z' 'a-z').local:8443"
+fi

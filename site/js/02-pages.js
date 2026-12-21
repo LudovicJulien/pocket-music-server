@@ -184,7 +184,7 @@ async function loadHealth(){clearTimeout(healthT);const el=$('#health');if(!el)r
   ['yt-dlp',h.ytdlp?esc(h.ytdlp)+(h.ytdlp_mode==='worker'?' · loaded in memory':''):(h.ytdlp_mode?'external program':'missing')],
   ['Last update',h.update_last?fmtWhen(h.update_last)+(h.update_ok?'':' · failed'):('timer_on' in h?'not yet':'n/a')],
   ['Next update',h.update_next?fmtWhen(h.update_next):'n/a'],
-  ['Secure address',!h.https_port?'not set up':location.protocol==='https:'?'in use':`<a class="lnk" href="https://${esc(location.hostname)}:${h.https_port}${esc(location.hash)}">switch</a> · <a class="lnk" href="beaglemusic-ca.crt">certificate</a>`],
+  ['Secure address',!h.https_port?'not set up':location.protocol==='https:'?'in use':`<a class="lnk" href="https://${esc(h.https_host||location.hostname)}${h.https_port===443?'':':'+h.https_port}${esc(location.hash)}">switch</a>`+(h.https_host?'':` · <a class="lnk" href="beaglemusic-ca.crt">certificate</a>`)],
   ['Backup drive',!h.backup_to?'not set':h.backup_error?'not reachable':h.backup_last?fmtWhen(h.backup_last):'first copy running'],
   ['Background work',work.length?work.join('<br>'):'Nothing waiting'],
   ['Page errors',pe.length?`${pe.length} · <button type="button" class="lnk" data-perr>clear</button>`:'none']];

@@ -11,6 +11,7 @@ CFG = {
     "min_free_mb": 150,
     "allowed_hosts": [],
     "backup_to": "",
+    "network": "lan",
     "listen": "127.0.0.1",
     "port": 8890,
     "ytdlp": "yt-dlp",

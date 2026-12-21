@@ -3,8 +3,11 @@
 # tests/test_nginx.py has real nginx builds check it.
 # Usage:  SITE=/home/debian/www TLS=/etc/beaglemusic/tls sh nginx-site.sh
 # NGINX_VERSION may name the version to write for, instead of the installed one.
+# NETWORK=tailscale TS_NAME=<board>.<tailnet>.ts.net: only devices of the tailnet get in, on https://TS_NAME with the
+# certificate Tailscale gives ($TLS/tailscale.crt). Otherwise (NETWORK=lan) every device of the home network does.
 set -e
 : "${SITE:?SITE must name the folder of the page and the library}" "${TLS:?TLS must name the certificate folder}"
+NETWORK=${NETWORK:-lan}
 
 # nginx 1.25.1 moved http2 from the listen line to a directive of its own, and warns about the old way
 NGINX_VERSION=${NGINX_VERSION:-$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')}
@@ -16,6 +19,36 @@ else
   H2_DIRECTIVE=""
 fi
 
+case "$NETWORK" in
+  lan)
+    LISTEN="listen 8888;
+    listen [::]:8888;
+    listen 8443 ssl$H2_LISTEN;
+    listen [::]:8443 ssl$H2_LISTEN;"
+    CERT=$TLS/server
+    ACCESS=""
+    ;;
+  tailscale)
+    : "${TS_NAME:?TS_NAME must name the board in the tailnet}"
+    LISTEN="listen 443 ssl$H2_LISTEN;
+    listen [::]:443 ssl$H2_LISTEN;
+    listen 8443 ssl$H2_LISTEN;
+    listen [::]:8443 ssl$H2_LISTEN;"
+    CERT=$TLS/tailscale
+    # Tailscale's addresses, and the board itself. Tailscale's firewall drops packets that claim such an address
+    # without coming through the tunnel, so a device of the home network cannot pass for one.
+    ACCESS="allow 100.64.0.0/10;
+    allow fd7a:115c:a1e0::/48;
+    allow 127.0.0.1;
+    allow ::1;
+    deny all;"
+    ;;
+  *)
+    echo "NETWORK must be lan or tailscale, not $NETWORK" >&2
+    exit 1
+    ;;
+esac
+
 # Requests to the API per phone. The page sends a handful at start-up and while it plays, far below these;
 # a page or a script stuck in a loop gets 429 instead of keeping the board busy.
 cat <<EOF
@@ -23,15 +56,35 @@ limit_req_zone \$binary_remote_addr zone=bm_api:1m rate=10r/s;
 limit_req_zone \$binary_remote_addr zone=bm_upload:1m rate=20r/m;
 limit_req_zone \$binary_remote_addr zone=bm_report:1m rate=12r/m;
 
-# Port 8888, so that the board's own pages on 80 and 8080 stay untouched.
+EOF
+
+# On the tailnet, the old plain address sends to the secure one. A "return" would come before allow and deny, and
+# show the name to anyone: try_files comes after them.
+if [ "$NETWORK" = tailscale ]; then
+  cat <<EOF
 server {
     listen 8888;
     listen [::]:8888;
-    listen 8443 ssl$H2_LISTEN;
-    listen [::]:8443 ssl$H2_LISTEN;
+    $ACCESS
+    location / {
+        try_files /nothing @secure;
+    }
+    location @secure {
+        return 301 https://$TS_NAME\$request_uri;
+    }
+}
+
+EOF
+fi
+
+# Ports 8888 and 8443 (and 443 on the tailnet), so that the board's own pages on 80 and 8080 stay untouched.
+cat <<EOF
+server {
+    $LISTEN
     $H2_DIRECTIVE
-    ssl_certificate $TLS/server.crt;
-    ssl_certificate_key $TLS/server.key;
+    $ACCESS
+    ssl_certificate $CERT.crt;
+    ssl_certificate_key $CERT.key;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:beaglemusic:1m;
     root $SITE;

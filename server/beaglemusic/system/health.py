@@ -105,15 +105,28 @@ def _tools():
 # made by install.sh, which also sets nginx to listen on this port
 TLS_CERT = "/etc/beaglemusic/tls/server.crt"
 HTTPS_PORT = 8443
+# with "network": "tailscale": the certificate Tailscale gives for the board's name in the tailnet, renewed every day
+# by a timer, and served on the usual HTTPS port
+TS_CERT = "/etc/beaglemusic/tls/tailscale.crt"
+TS_NAME = "/etc/beaglemusic/tls/tailscale.name"
 
 
 def _tls():
-    """The HTTPS port and the days left on the board's certificate, when install.sh made one."""
-    if not os.path.isfile(TLS_CERT):
+    """The secure address and the days left on its certificate, when install.sh set one up."""
+    if CFG.get("network") == "tailscale":
+        cert, info = TS_CERT, {"https_port": 443, "tls_auto": True}
+        try:
+            with open(TS_NAME, encoding="utf-8") as f:
+                info["https_host"] = f.read().strip()
+        except OSError:
+            pass
+    else:
+        cert, info = TLS_CERT, {"https_port": HTTPS_PORT}
+    if not os.path.isfile(cert):
         return {}
     try:
         r = subprocess.run(
-            ["openssl", "x509", "-enddate", "-noout", "-in", TLS_CERT],
+            ["openssl", "x509", "-enddate", "-noout", "-in", cert],
             capture_output=True,
             text=True,
             timeout=10,
@@ -121,8 +134,8 @@ def _tls():
         )
         end = ssl.cert_time_to_seconds(r.stdout.strip().partition("=")[2])
     except (OSError, ValueError, subprocess.SubprocessError):
-        return {"https_port": HTTPS_PORT}
-    return {"https_port": HTTPS_PORT, "tls_days": int((end - time.time()) // 86400)}
+        return info
+    return dict(info, tls_days=int((end - time.time()) // 86400))
 
 
 def _alerts(h):
@@ -160,8 +173,10 @@ def _alerts(h):
         out.append(("warn", "Automatic yt-dlp updates are turned off."))
     if not h["ffmpeg"]:
         out.append(("warn", "ffmpeg is missing: no thumbnails and no equal volume."))
-    if h.get("tls_days") is not None and h["tls_days"] < 30:
-        out.append(("warn", f"The HTTPS certificate expires in {max(0, h['tls_days'])} days. Run install.sh again."))
+    # Tailscale's certificate is renewed by a timer a month before its end: 10 days left means the renewal fails
+    if h.get("tls_days") is not None and h["tls_days"] < (10 if h.get("tls_auto") else 30):
+        fix = "Is the board still in the tailnet?" if h.get("tls_auto") else "Run install.sh again."
+        out.append(("warn", f"The HTTPS certificate expires in {max(0, h['tls_days'])} days. {fix}"))
     if h["backup_error"]:
         out.append(("warn", h["backup_error"]))
     elif h["backup_to"] and h["backup_last"] and time.time() - h["backup_last"] > 3 * 86400:

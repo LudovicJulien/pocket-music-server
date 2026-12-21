@@ -100,10 +100,11 @@ Run `git checkout main` before the next `git pull`.
 | `youtube_api_key` | empty | Optional YouTube Data API v3 key. Searches are faster with it; the free quota allows about 100 searches a day. Without it, yt-dlp searches |
 | `yt_cooldown_s` | 60 | Pause between two downloads |
 | `yt_max_queue` | 5 | Downloads waiting or running at most |
+| `network` | `lan` | Who may open the app: `lan`, every device of the home network; `tailscale`, only the devices of your tailnet, see [Tailscale only](#tailscale-only) |
 | `backup_to` | empty | A folder on a USB drive or network share that gets a copy of everything, see [Backup to a drive](#backup-to-a-drive) |
 | `allowed_hosts` | `[]` | Extra domain names the site may be opened under. IP addresses, plain names such as `beaglebone`, `*.local`, `*.lan`, `*.home.arpa` and `*.ts.net` (Tailscale) already work |
 
-There is no password: every device that can reach the board can play, add, edit and delete tracks, playlists and profiles. Keep the site on your home network and do not expose it to the Internet.
+There is no password: every device that can reach the board can play, add, edit and delete tracks, playlists and profiles. Keep the site on your home network and do not expose it to the Internet, or limit it to your own devices with [Tailscale](#tailscale-only).
 
 ## Security
 
@@ -112,6 +113,18 @@ There is no password: every device that can reach the board can play, add, edit 
 - systemd confines the service, yt-dlp, Node and ffmpeg: they cannot read the rest of `/home`, write only to the library, the data and a cache, and share at most 400 MB of memory.
 - nginx limits each device to 10 API requests a second (bursts of 50 pass), 20 image uploads a minute and 12 error reports a minute, and answers 429 past that. The page stays far below these limits; a page or a script stuck in a loop cannot keep the board busy.
 - On port 8888 (plain HTTP), the music and the listening data cross the network unencrypted. Port 8443 encrypts everything.
+
+### Tailscale only
+
+With `"network": "tailscale"`, nginx answers only devices of your tailnet and the board itself, and refuses the others (403), including the rest of the home network. Tailscale's firewall drops packets that claim a tailnet address without coming through the tunnel, so a device on the Wi-Fi cannot pass for one of yours. The app opens at `https://<board>.<tailnet>.ts.net`, with a certificate from Tailscale that phones trust without installing anything. The old `http://...:8888` address sends tailnet devices there. Each phone needs the Tailscale app, connected; at home it connects to the board directly, and the app works away from home too.
+
+1. Install Tailscale on the board (`curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`) and on each phone, signed in to the same account.
+2. In the Tailscale admin console, DNS page: turn on MagicDNS and HTTPS Certificates.
+3. In `~/beaglemusic/config.json`, set `"network": "tailscale"`, then run `sudo sh install.sh`. It prints the new address.
+
+If Tailscale gives no certificate, `install.sh` stops before touching nginx and the app keeps answering as before. A timer (`beaglemusic-tailscale-cert.timer`) asks Tailscale for the certificate every night; Tailscale renews it a month before the end of its 90 days, and nginx reloads when it changes. The board's name in the tailnet appears in public certificate logs. To open the app to the home network again, set `"network": "lan"` and run `install.sh`.
+
+Phones see the new address as another site: add it to the home screen again, and download offline albums again. Profiles live on the board, so picking yours brings back favourites and history.
 
 ### HTTPS
 
