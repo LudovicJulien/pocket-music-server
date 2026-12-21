@@ -73,10 +73,13 @@ def restore_if_corrupt():
 
 
 def run_forever():
+    from . import offsite  # it uses this module
+
     while True:
         try:
             backup_today()
             trash.purge()
         except OSError as e:
             print(f"Backup or trash: {e}", flush=True)
+        offsite.copy_out()
         time.sleep(6 * 3600)

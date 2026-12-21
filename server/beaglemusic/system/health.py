@@ -10,7 +10,7 @@ from datetime import date
 from ..core.config import CFG
 from ..music import library
 from ..youtube import ytdlp
-from . import media
+from . import media, offsite
 
 _systemd_cache = {"t": 0.0, "v": {}}
 
@@ -136,6 +136,10 @@ def _alerts(h):
         out.append(("warn", "Automatic yt-dlp updates are turned off."))
     if not h["ffmpeg"]:
         out.append(("warn", "ffmpeg is missing: no thumbnails and no equal volume."))
+    if h["backup_error"]:
+        out.append(("warn", h["backup_error"]))
+    elif h["backup_to"] and h["backup_last"] and time.time() - h["backup_last"] > 3 * 86400:
+        out.append(("warn", "No backup to the drive for more than 3 days."))
     return [{"level": level, "msg": msg} for level, msg in out]
 
 
@@ -144,5 +148,7 @@ def report():
     h["tracks"] = len(library.tracks())
     h["thumbs_pending"], h["norm_pending"] = media.pending()
     h["norm_current"] = media.status["current"] if h["norm_pending"] else ""
+    h["backup_to"] = bool((CFG.get("backup_to") or "").strip())
+    h["backup_last"], h["backup_error"] = offsite.status["last"], offsite.status["error"]
     h["alerts"] = _alerts(h)
     return h

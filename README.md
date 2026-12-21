@@ -66,6 +66,7 @@ Running `install.sh` again updates an existing install and keeps the config, the
 | `youtube_api_key` | empty | Optional YouTube Data API v3 key. Searches are faster with it; the free quota allows about 100 searches a day. Without it, yt-dlp searches |
 | `yt_cooldown_s` | 60 | Pause between two downloads |
 | `yt_max_queue` | 5 | Downloads waiting or running at most |
+| `backup_to` | empty | A folder on a USB drive or network share that gets a copy of everything, see [Backup to a drive](#backup-to-a-drive) |
 | `allowed_hosts` | `[]` | Extra domain names the site may be opened under. IP addresses, plain names such as `beaglebone`, `*.local`, `*.lan`, `*.home.arpa` and `*.ts.net` (Tailscale) already work |
 
 Playing, searching, adding and deleting tracks, and changing artist photos, are open to every device on the network. Profiles have no password either: anyone can pick, create or rename one, and only deleting one asks for the admin password. Keep the site on your home network and do not expose it to the Internet.
@@ -98,6 +99,25 @@ Measured on a BeagleBone Black:
 - `library.json` and the profiles are written atomically and flushed to the SD card, so a power cut leaves either the old or the new version.
 - A copy of both goes to `~/beaglemusic/backups/YYYY-MM-DD/` every day, kept 14 days.
 - If `library.json` is unreadable at start-up, the service sets it aside and restores the latest readable backup. While it is unreadable, every change is refused rather than written over it.
+
+### Backup to a drive
+
+Everything above lives on the SD card, and SD cards wear out. With `backup_to` set, the board copies the music, covers, photos, `library.json`, the profiles and the daily backups to another drive every 6 hours. Only new or changed files travel after the first copy. Thumbnails are left out because the board makes them again.
+
+The folder must be on a mounted drive. If the drive is missing, or the folder turns out to be on the SD card itself (a drive that failed to mount leaves an empty folder there), nothing is copied and the board status panel says why. Songs deleted on the board are deleted from the copy too. The daily backups stay 60 days on the drive.
+
+A USB drive, formatted on a computer (exFAT works with both Windows and Mac):
+
+```sh
+sudo mkdir -p /mnt/backup
+sudo blkid                     # note the UUID of the drive, for example 1234-ABCD
+echo 'UUID=1234-ABCD /mnt/backup exfat defaults,nofail,uid=debian,gid=debian 0 0' | sudo tee -a /etc/fstab
+sudo mount -a
+```
+
+A share on a NAS works the same way with a `cifs` or `nfs` line in `/etc/fstab`, also with `nofail` so the board still starts when the NAS is off. Then set `"backup_to": "/mnt/backup"` in `~/beaglemusic/config.json` and run `install.sh` again: the service is only allowed to write to the folders it needs, and the installer adds this one.
+
+To restore on a new card, install BeagleMusic, stop the service, then copy back from `/mnt/backup/beaglemusic`: `music`, `covers`, `artists`, `playlists` and `library.json` into `~/www`, and `profiles` into `~/beaglemusic/data`. Start the service again; it makes the thumbnails on its own.
 
 ## Run it on your computer
 

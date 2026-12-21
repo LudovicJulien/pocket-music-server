@@ -19,7 +19,7 @@ import csp  # noqa: E402
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
-from beaglemusic.system import media  # noqa: E402
+from beaglemusic.system import backups, media, offsite  # noqa: E402
 from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
 
 
@@ -300,6 +300,69 @@ class SquareCoverTest(unittest.TestCase):
         kept, dropped = library.tracks()
         self.assertEqual(kept["color"], "#ff8000")
         self.assertFalse(any(k in dropped for k in made))
+
+
+class OffsiteBackupTest(unittest.TestCase):
+    def setUp(self):
+        self.lib, self.drive, self.data = (tempfile.mkdtemp() for _ in range(3))
+        for d in (self.lib, self.drive, self.data):
+            self.addCleanup(shutil.rmtree, d)
+        self.out = os.path.join(self.drive, "beaglemusic")
+        for patch in (
+            mock.patch.dict(config.CFG, library_dir=self.lib, data_dir=self.data, backup_to=self.drive),
+            mock.patch.object(backups, "root", return_value=os.path.join(self.data, "backups")),
+            mock.patch.dict(offsite.status, last=0, error="", copied=0),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.put("music/a.m4a", b"a")
+        self.put("covers/a.jpg", b"c")
+        self.put("thumbs/a.webp", b"t")
+        self.put("library.json", b"{}")
+        self.put(os.path.join(self.data, "backups", "2026-12-01", "library.json"), b"{}")
+
+    def put(self, rel, data):
+        path = os.path.join(self.lib, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def copy(self):
+        with mock.patch.object(offsite, "target", return_value=self.out):
+            offsite.copy_out()
+
+    def files(self):
+        return sorted(os.path.relpath(os.path.join(p, f), self.out) for p, _, names in os.walk(self.out) for f in names)
+
+    def test_media_library_and_daily_backups_are_copied_but_not_thumbnails(self):
+        self.copy()
+        self.assertEqual(offsite.status["error"], "")
+        self.assertEqual(
+            self.files(), ["backups/2026-12-01/library.json", "covers/a.jpg", "library.json", "music/a.m4a"]
+        )
+        self.assertEqual(offsite.status["copied"], 4)
+        self.copy()
+        self.assertEqual(offsite.status["copied"], 0)
+
+    def test_songs_deleted_on_the_board_go_but_an_empty_folder_deletes_nothing(self):
+        self.put("music/b.m4a", b"b")
+        self.copy()
+        os.remove(os.path.join(self.lib, "music", "a.m4a"))
+        self.copy()
+        self.assertNotIn("music/a.m4a", self.files())
+        os.remove(os.path.join(self.lib, "music", "b.m4a"))
+        self.copy()
+        self.assertIn("music/b.m4a", self.files())
+
+    def test_a_drive_that_is_not_mounted_is_refused(self):
+        offsite.copy_out()  # the temporary folder is on the same disk as the library
+        self.assertIn("not on a separate drive", offsite.status["error"])
+        with mock.patch.dict(config.CFG, backup_to=os.path.join(self.drive, "missing")):
+            offsite.copy_out()
+        self.assertIn("not found", offsite.status["error"])
+        self.assertFalse(os.path.exists(self.out))
+        with mock.patch.dict(config.CFG, backup_to=""):
+            self.assertEqual(offsite.target(), "")
 
 
 @unittest.skipUnless(hasattr(os, "fork"), "needs POSIX signals")

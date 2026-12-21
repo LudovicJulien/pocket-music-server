@@ -42,6 +42,13 @@ EOF
 fi
 chmod 600 "$APP/config.json"
 LIB=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('library_dir') or sys.argv[2])" "$APP/config.json" "$SITE")
+# the drive that gets a copy of everything (backup_to): the service may write there, and nowhere else outside its folders
+BACKUP_TO=$(python3 -c "import json,sys;print((json.load(open(sys.argv[1])).get('backup_to') or '').strip())" "$APP/config.json")
+case "$BACKUP_TO" in
+  *" "*) echo "  backup_to must not contain spaces: $BACKUP_TO"; exit 1 ;;
+  ""|/*) ;;
+  *) echo "  backup_to must be an absolute path, such as /mnt/backup"; exit 1 ;;
+esac
 # The service cannot write to its own code, so the bytecode is compiled here.
 python3 -m compileall -q "$APP/beaglemusic" || true
 chown -R "$USER_NAME":"$USER_NAME" "$APP" "$SITE"
@@ -119,7 +126,8 @@ ProtectHome=tmpfs
 BindReadOnlyPaths=$APP
 BindPaths=$APP/data $APP/backups $LIB
 ProtectSystem=strict
-ReadWritePaths=$APP/data $APP/backups $LIB
+# the "-" lets the service start while the drive is unplugged
+ReadWritePaths=$APP/data $APP/backups $LIB${BACKUP_TO:+ -$BACKUP_TO}
 CacheDirectory=beaglemusic
 Environment=XDG_CACHE_HOME=/var/cache/beaglemusic
 PrivateTmp=yes
