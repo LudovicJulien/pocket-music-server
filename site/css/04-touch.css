@@ -353,16 +353,22 @@ html.paging-tap::view-transition-new(root) {
   animation: pgzoom 0.46s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 /* The dock and the player stay above the pages as they move, each as its own layer. Safari leaves the blur behind the glass out of
-   the pictures it animates, so during a page change the glass gets a solid tint that looks like the blurred one. */
+   the pictures it animates, so during a page change the glass gets a solid tint that looks like the blurred one.
+   The names go on the pieces of glass themselves: a named element is a backdrop root, so glass inside a named #tabbar
+   blurred only what was inside #tabbar, nothing, and showed the page behind it as is. */
 @media (pointer: coarse) {
-  #tabbar {
+  .tbp {
     view-transition-name: dock;
+  }
+  .tbs {
+    view-transition-name: dock-search;
   }
   #player {
     view-transition-name: mini;
   }
 }
 ::view-transition-group(dock),
+::view-transition-group(dock-search),
 ::view-transition-group(mini) {
   animation-duration: 0.46s;
   animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);

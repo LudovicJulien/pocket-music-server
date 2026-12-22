@@ -262,6 +262,13 @@ class AppTest:
         self.wait_idle()
         self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
 
+    def test_the_dock_glass_blurs_the_page_behind_it(self):
+        # a named element is a backdrop root: named, #tabbar kept its glass from blurring anything but itself
+        names = self.page.evaluate(
+            "['#tabbar', '.tbp', '.tbs'].map(s => getComputedStyle(document.querySelector(s)).viewTransitionName)"
+        )
+        self.assertEqual(names, ["none", "dock", "dock-search"])
+
     def test_swipe_right_closes_the_album(self):
         # WebKit on Linux has touch events but cannot make them: new Touch() is refused
         if not self.page.evaluate(
