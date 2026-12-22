@@ -20,9 +20,9 @@ mypy
 [ -d node_modules ] || { echo "Prettier and ESLint are missing. Run: npm ci"; exit 1; }
 npx --no-install prettier --check site lint-js.js
 node lint-js.js
-for script in install.sh tune-board.sh nginx-site.sh e2e.sh check.sh; do sh -n "$script"; done
+for script in install.sh local-tls.sh tune-board.sh nginx-site.sh e2e.sh check.sh; do sh -n "$script"; done
 if command -v shellcheck >/dev/null; then
-  shellcheck -s sh install.sh tune-board.sh nginx-site.sh e2e.sh check.sh
+  shellcheck -s sh install.sh local-tls.sh tune-board.sh nginx-site.sh e2e.sh check.sh
 else
   echo "shellcheck not found: the shell scripts were only checked for syntax (CI runs shellcheck)."
 fi

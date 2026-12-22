@@ -130,6 +130,8 @@ Phones see the new address as another site: add it to the home screen again, and
 
 The installer makes a small certificate authority on the board (`/etc/beaglemusic/tls`, kept across reinstalls) and signs a certificate for the board's names and addresses with it. A phone trusts that certificate once the authority is installed on it, once per phone. Offline listening needs it: browsers keep files for a page only when it is secure.
 
+The authority may only sign names in `.local`, the board's own name, `localhost`, the names in `allowed_hosts`, and private or Tailscale addresses (X.509 name constraints, which iOS and Android check). If its key leaked, it still could not sign a certificate for your bank's site. An authority made by an older install has no such limits: `install.sh` replaces it once, and says so, and each phone then needs the new one. With `"network": "tailscale"` there is no authority: `install.sh` makes none and deletes the one an earlier install left. Remove the BeagleMusic profile from the phones then (Settings, General, VPN & Device Management).
+
 On an iPhone:
 
 1. In Safari, open `http://beaglebone.local:8888/beaglemusic-ca.crt` (or the link in the board status panel, Secure address) and allow the download.

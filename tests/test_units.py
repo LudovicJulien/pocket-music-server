@@ -275,6 +275,84 @@ class OriginTest(unittest.TestCase):
                 self.check(**headers)
 
 
+@unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+class LocalTlsTest(unittest.TestCase):
+    """The home network's authority signs the board's certificate, and nothing outside the home network."""
+
+    ADDRESSES = "10.0.0.159 100.78.168.64 fd7a:115c:a1e0::1 2001:db8::5 fe80::1%eth0"
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def make(self, hosts="music.example"):
+        env = dict(os.environ, TLS=self.dir, NAME="beaglebone", ADDRESSES=self.ADDRESSES, HOSTS=hosts)
+        script = os.path.join(ROOT, "local-tls.sh")
+        return subprocess.run(["sh", script], env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+    def trusted(self, cert):
+        ca = os.path.join(self.dir, "ca.crt")
+        return (
+            subprocess.run(["openssl", "verify", "-CAfile", ca, cert], check=False, capture_output=True).returncode == 0
+        )
+
+    def forge(self, name):
+        """A certificate for this name, signed with the authority's key as a thief would."""
+        path = os.path.join(self.dir, "forged")
+        with open(path + ".ext", "w") as ext:
+            ext.write(f"subjectAltName=DNS:{name}\n")
+        for command in (
+            ["openssl", "req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+            + ["-subj", f"/CN={name}", "-keyout", path + ".key", "-out", path + ".csr"],
+            ["openssl", "x509", "-req", "-in", path + ".csr", "-CA", os.path.join(self.dir, "ca.crt")]
+            + ["-CAkey", os.path.join(self.dir, "ca.key"), "-set_serial", "1", "-days", "30"]
+            + ["-extfile", path + ".ext", "-out", path + ".crt"],
+        ):
+            subprocess.run(command, capture_output=True, check=True)
+        return path + ".crt"
+
+    def test_the_board_certificate_is_trusted_with_its_home_addresses_only(self):
+        self.assertEqual(self.make(), "new authority")
+        self.assertTrue(self.trusted(os.path.join(self.dir, "server.crt")))
+        with open(os.path.join(self.dir, "server.sans")) as sans:
+            names = sans.read().split(",")
+        self.assertIn("IP:10.0.0.159", names)
+        self.assertIn("IP:fe80::1", names)
+        self.assertNotIn("IP:2001:db8::5", names)
+
+    def test_its_key_cannot_pass_for_another_site(self):
+        self.make()
+        self.assertFalse(self.trusted(self.forge("bank.example.com")))
+        self.assertTrue(self.trusted(self.forge("other.local")))
+
+    def test_the_authority_is_kept_until_the_names_it_may_sign_change(self):
+        self.make()
+        with open(os.path.join(self.dir, "ca.crt")) as ca:
+            before = ca.read()
+        self.assertEqual(self.make(), "")
+        with open(os.path.join(self.dir, "ca.crt")) as ca:
+            self.assertEqual(ca.read(), before)
+        self.assertEqual(self.make(hosts="music.example other.example"), "new authority")
+        self.assertTrue(self.trusted(os.path.join(self.dir, "server.crt")))
+
+    def test_an_authority_without_limits_is_replaced(self):
+        subprocess.run(
+            ["openssl", "req", "-x509", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+            + [
+                "-subj",
+                "/CN=old",
+                "-keyout",
+                os.path.join(self.dir, "ca.key"),
+                "-out",
+                os.path.join(self.dir, "ca.crt"),
+            ],
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(self.make(), "new authority")
+        self.assertFalse(self.trusted(self.forge("bank.example.com")))
+
+
 class ResponseTest(unittest.TestCase):
     def test_a_phone_that_left_is_not_an_error(self):
         for error in (BrokenPipeError, ConnectionResetError):

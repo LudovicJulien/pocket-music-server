@@ -201,35 +201,19 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-# HTTPS on port 8443, with a certificate signed by a small authority made on the board. A phone trusts it once the
-# authority's certificate (beaglemusic-ca.crt, on the site) is installed. The authority is kept across reinstalls;
-# the board's certificate is made again when its names or addresses change, and a month before it expires.
-# iOS refuses certificates valid more than 825 days.
+# HTTPS on the home network (port 8443): a small authority made on the board signs its certificate, and phones trust
+# it once the authority is installed on them. local-tls.sh says how, and why the authority may only sign names and
+# addresses of the home network. With Tailscale, phones trust Tailscale's certificate as it is: no authority is made.
 TLS=/etc/beaglemusic/tls
 mkdir -p "$TLS"
 chmod 755 "$TLS"
 NAME=$(echo "${BOARD_NAME:-$(hostname)}" | tr '[:upper:]' '[:lower:]')
-if [ ! -f "$TLS/ca.key" ]; then
-  openssl req -x509 -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 \
-    -subj "/CN=BeagleMusic $NAME" -addext "basicConstraints=critical,CA:TRUE" \
-    -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$TLS/ca.key" -out "$TLS/ca.crt" 2>/dev/null
-  chmod 600 "$TLS/ca.key"
-fi
-SANS="DNS:$NAME.local,DNS:$NAME,DNS:localhost,IP:127.0.0.1"
-for ip in $(hostname -I); do SANS="$SANS,IP:$ip"; done
-for h in $(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('allowed_hosts') or []))" "$APP/config.json"); do
-  SANS="$SANS,DNS:$h"
-done
-if [ ! -f "$TLS/server.crt" ] || [ "$(cat "$TLS/server.sans" 2>/dev/null)" != "$SANS" ] \
-  || ! openssl x509 -checkend 2592000 -noout -in "$TLS/server.crt" >/dev/null; then
-  printf 'subjectAltName=%s\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' "$SANS" > "$TLS/server.ext"
-  openssl req -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -subj "/CN=$NAME.local" \
-    -keyout "$TLS/server.key" -out "$TLS/server.csr" 2>/dev/null
-  openssl x509 -req -in "$TLS/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" -set_serial "0x$(openssl rand -hex 8)" \
-    -days 800 -extfile "$TLS/server.ext" -out "$TLS/server.crt" 2>/dev/null
-  chmod 600 "$TLS/server.key"
-  rm -f "$TLS/server.csr" "$TLS/server.ext"
-  echo "$SANS" > "$TLS/server.sans"
+if [ "$NETWORK" = lan ]; then
+  HOSTS=$(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('allowed_hosts') or []))" "$APP/config.json")
+  MADE=$(TLS="$TLS" NAME="$NAME" ADDRESSES="$(hostname -I)" HOSTS="$HOSTS" sh "$HERE/local-tls.sh")
+  if [ "$MADE" = "new authority" ]; then
+    echo "  New certificate authority: install beaglemusic-ca.crt on each phone again (README, HTTPS)."
+  fi
 fi
 # On the tailnet, Tailscale gives a certificate that phones trust as it is, for <board>.<tailnet>.ts.net. Asked for
 # before nginx changes, so that a refusal leaves the app as it was. A timer asks again every day: Tailscale renews
@@ -291,8 +275,10 @@ elif [ -f /etc/systemd/system/beaglemusic-tailscale-cert.timer ]; then
 fi
 
 # only the authority's certificate goes on the site, never its key
-openssl x509 -in "$TLS/ca.crt" -outform der -out "$SITE/beaglemusic-ca.crt"
-chmod 644 "$SITE/beaglemusic-ca.crt"
+if [ "$NETWORK" = lan ]; then
+  openssl x509 -in "$TLS/ca.crt" -outform der -out "$SITE/beaglemusic-ca.crt"
+  chmod 644 "$SITE/beaglemusic-ca.crt"
+fi
 
 # An nginx location with an add_header of its own drops those of the server: each one includes this file.
 # The policy only lets the board's own scripts run (app.js), and inline ones by their hash.
@@ -327,6 +313,14 @@ for f in index.html app.css app.js; do
   chown "$USER_NAME":"$USER_NAME" "$SITE/$f" "$SITE/$f.gz"
 done
 systemctl reload-or-restart nginx
+# With Tailscale, nginx now serves Tailscale's certificate. The home network's authority goes: a phone that still
+# trusts it would accept what its key signs, and a key that no longer exists cannot leak.
+if [ "$NETWORK" = tailscale ] && [ -f "$TLS/ca.key" ]; then
+  rm -f "$TLS/ca.key" "$TLS/ca.crt" "$TLS/ca.permitted" "$TLS/server.key" "$TLS/server.crt" "$TLS/server.sans" \
+    "$SITE/beaglemusic-ca.crt"
+  echo "  Home network certificate authority removed. If a phone has the BeagleMusic profile, remove it there:"
+  echo "  Settings, General, VPN & Device Management."
+fi
 systemctl daemon-reload
 systemctl enable beaglemusic >/dev/null 2>&1
 systemctl enable --now yt-dlp-update.timer >/dev/null 2>&1
