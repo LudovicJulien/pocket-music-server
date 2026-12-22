@@ -248,7 +248,7 @@ class AppTest:
         look = """() => [...document.querySelectorAll('#view .dh p, #view .row .rt')]
             .map(e => { const s = getComputedStyle(e); return [s.fontWeight, s.letterSpacing, s.fontSize]; })"""
         before = self.page.evaluate(look)
-        self.page.evaluate("document.documentElement.classList.add('paging', 'paging-tap')")
+        self.page.evaluate("document.documentElement.classList.add('paging')")
         self.assertEqual(self.page.evaluate(look), before)
 
     def test_a_cover_flies_back_onto_its_card_tilted(self):
@@ -267,12 +267,29 @@ class AppTest:
         self.wait_idle()
         self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
 
-    def test_the_dock_glass_blurs_the_page_behind_it(self):
-        # a named element is a backdrop root: named, #tabbar kept its glass from blurring anything but itself
-        names = self.page.evaluate(
-            "['#tabbar', '.tbp', '.tbs'].map(s => getComputedStyle(document.querySelector(s)).viewTransitionName)"
+    def test_a_page_change_pictures_only_the_flying_cover(self):
+        # Safari's pictures of a page change lose the dock's blur and the depth of tilted cards: the page, the dock
+        # and the player stay live, and only the cover flies as a picture
+        self.page.evaluate("location.hash = '#home'")
+        self.wait_idle()
+        self.page.evaluate(
+            """() => { window.pictured = new Promise(done => { const look = () => {
+              const named = document.getAnimations().map(a => a.effect && a.effect.pseudoElement)
+                .filter(p => p && p.startsWith('::view-transition'));
+              const page = getComputedStyle(document.querySelector('#main')).opacity;
+              if (named.length) done([...new Set(named), page]); else requestAnimationFrame(look);
+            }; look(); }); }"""
         )
-        self.assertEqual(names, ["none", "dock", "dock-search"])
+        self.page.locator("#view .shelf a.card[href^='#album']").nth(1).click()
+        pictured = self.page.evaluate(
+            "Promise.race([window.pictured, new Promise(r => setTimeout(() => r(['none']), 3000))])"
+        )
+        *named, page_opacity = pictured
+        self.assertTrue(named and all("(hero)" in p for p in named), pictured)
+        # the new page is live, and fades in
+        self.assertLess(float(page_opacity), 1)
+        self.wait_idle()
+        self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('#main')).opacity"), "1")
 
     def test_the_album_page_shows_the_large_copy_of_the_cover(self):
         self.open_album()

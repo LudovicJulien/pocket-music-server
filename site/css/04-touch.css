@@ -310,34 +310,17 @@ main {
     transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
     opacity 0.32s !important;
 }
-/* View Transitions: Safari 18+, Chrome Android */
+/* View Transitions: Safari 18+, Chrome Android.
+   During a page change the browser shows pictures of the named elements, and Safari's pictures lose what its
+   compositor draws: the blur behind the dock's glass and the depth of the tilted cards, which showed flat until
+   the change ended. So the page itself is not pictured: only the flying cover is, and a page swiped away. The
+   dock, the player and the new page stay live; the new page fades in on its own (arrive() in 03-navigation.js). */
+html.paging {
+  view-transition-name: none;
+}
 ::view-transition-group(hero) {
   animation-duration: 0.46s;
   animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 0.26s;
-}
-/* A page opened or closed with a tap fades through dark: the old one is gone before the new one comes, so their
-   texts never show over each other, while the cover flies and the dock stays. Swipes keep the cross-fade, which
-   starts from the page behind already in view. */
-html.paging-tap::view-transition-old(root) {
-  animation: vtout 0.14s cubic-bezier(0.4, 0, 1, 1) both;
-}
-html.paging-tap::view-transition-new(root) {
-  animation: vtin 0.3s cubic-bezier(0, 0, 0.2, 1) 0.14s both;
-}
-@keyframes vtout {
-  to {
-    opacity: 0;
-  }
-}
-@keyframes vtin {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 ::view-transition-old(hero),
 ::view-transition-new(hero) {
@@ -351,33 +334,6 @@ html.paging-tap::view-transition-new(root) {
 ::view-transition-old(page) {
   transform-origin: 0 0;
   animation: pgzoom 0.46s cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-/* The dock and the player stay above the pages as they move, each as its own layer. Safari leaves the blur behind the glass out of
-   the pictures it animates, so during a page change the glass gets a solid tint that looks like the blurred one.
-   The names go on the pieces of glass themselves: a named element is a backdrop root, so glass inside a named #tabbar
-   blurred only what was inside #tabbar, nothing, and showed the page behind it as is. */
-@media (pointer: coarse) {
-  .tbp {
-    view-transition-name: dock;
-  }
-  .tbs {
-    view-transition-name: dock-search;
-  }
-  #player {
-    view-transition-name: mini;
-  }
-}
-::view-transition-group(dock),
-::view-transition-group(dock-search),
-::view-transition-group(mini) {
-  animation-duration: 0.46s;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-@supports (-webkit-touch-callout: none) {
-  html.paging .glass,
-  html.paging .player {
-    background-color: rgba(26, 26, 28, 0.94);
-  }
 }
 @keyframes pgzoom {
   55% {

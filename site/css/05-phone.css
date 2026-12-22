@@ -139,7 +139,7 @@
 body[data-v='album']:not(.theme-off) #pgbg {
   opacity: 1;
 }
-/* an animated page change brings its own fade: a second one on the background would show as a flash */
+/* a page swiped away ends on the page behind, already in view: a fade of the background would show as a flash */
 body.bgcut #pgbg {
   transition: none;
 }

@@ -174,7 +174,7 @@ function setFlyingCover(el) {
   flying = el;
   if (el) el.style.viewTransitionName = 'hero';
 }
-/* the background reaches its final colour at once, before the transition photographs the new page */
+/* the background takes its colour and the covers decode before the transition starts, at once after a swipe */
 const bgSettled = async wait => {
   await Promise.race([Promise.all([tinted, wait]), sleep(160)]);
   void getComputedStyle($('#pgbg')).opacity;
@@ -318,25 +318,43 @@ function transition(nav) {
   setFlyingCover(nav.src);
   const root = document.documentElement;
   root.classList.add('paging');
-  root.classList.toggle('paging-tap', !nav.swipe);
   try {
     const t = (flight = document.startViewTransition(() => {
       render(nav);
       return bgSettled(nav.back ? settle() : null);
     }));
+    /* a swipe ends on the page behind, already in view */
+    if (!nav.swipe) t.ready.then(arrive, () => {});
     t.finished.finally(() => {
       if (flight === t) {
         endFlight();
-        root.classList.remove('paging', 'paging-tap');
+        root.classList.remove('paging');
       }
     });
   } catch {
     // a transition already running: the page changes without one
-    root.classList.remove('paging', 'paging-tap');
+    root.classList.remove('paging');
     endFlight();
     render(nav);
     bgSettled();
   }
+}
+/* The page opened or closed with a tap fades in from dark: the old one is gone at once, so the texts of the two
+   pages never show over each other, while the cover flies. It is the live page, not a picture of it (see
+   04-touch.css): started once the transition is ready, before its first frame, so it never shows at full strength
+   first. */
+function arrive() {
+  $('#main').animate(
+    [
+      { opacity: 0, transform: 'translateY(8px)' },
+      { opacity: 1, transform: 'none' },
+    ],
+    {
+      duration: 300,
+      easing: 'cubic-bezier(0, 0, 0.2, 1)',
+      fill: 'backwards',
+    },
+  );
 }
 function render(nav) {
   if (nav.keepAs) keepUnder(nav.keepAs);
@@ -344,7 +362,8 @@ function render(nav) {
     dockMin(false);
     $('#main').style.transform = '';
     unzoom();
-    document.body.classList.toggle('bgcut', !!nav.src || nav.swipe || nav.still);
+    /* the background of a page opened with a tap fades with it; a swiped one is already the page behind's */
+    document.body.classList.toggle('bgcut', nav.swipe || nav.still);
   }
   drawPage(nav);
   placeHeading($('#view'));
