@@ -1,12 +1,14 @@
 #!/bin/sh
-# Sets up the board for BeagleMusic: turns off the web services that BeagleBone images start by default, writes less
-# to the SD card, lets the hardware watchdog restart a frozen board, and installs security updates on its own.
+# Sets up the board for BeagleMusic: turns off the web services that BeagleBone images start by default and the
+# network services it does not need, writes less to the SD card, lets the hardware watchdog restart a frozen board,
+# and installs security updates on its own.
 # Safe to run again.
 # Run on the board:  sudo sh tune-board.sh
 # To undo:  sudo systemctl enable --now cockpit.socket
 #           sudo mv /etc/nginx/default.disabled /etc/nginx/sites-enabled/default && sudo systemctl reload nginx
 #           sudo rm /etc/systemd/journald.conf.d/beaglemusic.conf /etc/systemd/system.conf.d/beaglemusic-watchdog.conf
-#           sudo rm /etc/sysctl.d/90-beaglemusic.conf /etc/apt/apt.conf.d/52beaglemusic-upgrades, then reboot
+#           sudo rm /etc/sysctl.d/90-beaglemusic.conf /etc/apt/apt.conf.d/52beaglemusic-upgrades
+#           sudo rm /etc/systemd/resolved.conf.d/beaglemusic.conf, then reboot
 set -e
 
 [ "$(id -u)" = "0" ] || { echo "Run:  sudo sh tune-board.sh"; exit 1; }
@@ -56,6 +58,15 @@ if [ -e /dev/watchdog ]; then
   printf '[Manager]\nRuntimeWatchdogSec=30\nRebootWatchdogSec=2min\n' > /etc/systemd/system.conf.d/beaglemusic-watchdog.conf
   systemctl daemon-reexec
   echo "  Hardware watchdog on (30 s)"
+fi
+
+# LLMNR answers name lookups from anyone on the home network, which BeagleMusic never needs: phones find the board
+# by mDNS (Avahi, beaglebone.local) or through Tailscale. Fewer listening services, less to attack.
+if systemctl is-active -q systemd-resolved; then
+  mkdir -p /etc/systemd/resolved.conf.d
+  printf '[Resolve]\nLLMNR=no\n' > /etc/systemd/resolved.conf.d/beaglemusic.conf
+  systemctl restart systemd-resolved
+  echo "  LLMNR off (port 5355 closed)"
 fi
 
 # Debian's fixes install themselves every morning (apt-daily-upgrade.timer, around 6 am). Some, such as a new kernel,

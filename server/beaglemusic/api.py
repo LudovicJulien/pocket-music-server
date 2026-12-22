@@ -68,10 +68,17 @@ def known_host(host: str) -> bool:
         return False
 
 
+# What browsers say of where a request comes from (Sec-Fetch-Site): from the page itself, or typed in the address bar.
+OWN_REQUESTS = ("same-origin", "none")
+
+
 def check_origin(headers: Message) -> None:
-    """Refuse requests that a browser sends on behalf of another site. Tools like curl send no Origin."""
-    host, origin = headers.get("Host", ""), headers.get("Origin")
-    if not known_host(host) or (origin is not None and origin.lower().partition("://")[2] != host.lower()):
+    """Refuse requests that a browser sends on behalf of another site. Tools like curl send neither header.
+    Origin only comes with requests that change something: Sec-Fetch-Site also covers a search that another site
+    would start with an image pointing at /api/search, which would spend the board's time and the YouTube quota."""
+    host, origin, site = headers.get("Host", ""), headers.get("Origin"), headers.get("Sec-Fetch-Site")
+    from_elsewhere = origin is not None and origin.lower().partition("://")[2] != host.lower()
+    if not known_host(host) or from_elsewhere or (site is not None and site.lower() not in OWN_REQUESTS):
         raise HttpError(403, "Request refused: it comes from another site.")
 
 

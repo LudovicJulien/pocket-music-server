@@ -141,7 +141,7 @@ On Android: Settings, Security, Encryption & credentials, Install a certificate,
 
 The board's certificate lasts 800 days, the most iOS accepts. Rerunning `install.sh` renews it a month before it expires, and the board status panel warns before that. It is also made again when the board's name or address changes. Use the `.local` name: a DHCP address may change between two installs.
 
-On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, and the default nginx page on port 80. It also sets up the board as described in [Watchdogs](#watchdogs), [SD card](#sd-card) and [System updates](#system-updates). Running it again changes nothing more.
+On a BeagleBone, change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, the default nginx page on port 80, and LLMNR name lookups on port 5355, which BeagleMusic does not need. It also sets up the board as described in [Watchdogs](#watchdogs), [SD card](#sd-card) and [System updates](#system-updates). Running it again changes nothing more.
 
 ## Performance on the board
 
@@ -246,7 +246,7 @@ bundle.py       builds index.html, app.css and app.js; their names carry a versi
 csp.py          the Content-Security-Policy
 install.sh      board installer
 nginx-site.sh   the nginx site, written by install.sh
-tune-board.sh   board setup: unused web services off, fewer SD card writes, hardware watchdog, security updates
+tune-board.sh   board setup: unused web and network services off, fewer SD card writes, hardware watchdog, security updates
 e2e/            browser tests, run by e2e.sh
 dev.py          local development server
 ```

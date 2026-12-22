@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from email.message import Message
 from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
@@ -247,6 +248,31 @@ class RequestCheckTest(unittest.TestCase):
             self.assertTrue(api.known_host(host), host)
         for host in ("", "evil.example", "10.0.0.159.evil.example:8888", "local.evil.example", "[bad"):
             self.assertFalse(api.known_host(host), host)
+
+
+class OriginTest(unittest.TestCase):
+    """Requests a browser sends for another site are refused, its own and those of tools go through."""
+
+    def check(self, **headers):
+        message = Message()
+        message["Host"] = "board.tail1234.ts.net"
+        for name, value in headers.items():
+            message[name.replace("_", "-")] = value
+        api.check_origin(message)
+
+    def test_the_page_and_tools_get_through(self):
+        self.check()
+        self.check(Origin="https://board.tail1234.ts.net", Sec_Fetch_Site="same-origin")
+        self.check(Sec_Fetch_Site="none")
+
+    def test_another_site_is_refused_even_for_a_simple_get(self):
+        for headers in (
+            {"Origin": "https://evil.example"},
+            {"Sec_Fetch_Site": "cross-site"},
+            {"Sec_Fetch_Site": "same-site"},
+        ):
+            with self.assertRaises(api.HttpError, msg=headers):
+                self.check(**headers)
 
 
 class ResponseTest(unittest.TestCase):
