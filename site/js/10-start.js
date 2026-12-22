@@ -239,77 +239,92 @@
 const CAN_TILT = !matchMedia('(prefers-reduced-motion:reduce)').matches;
 const tiltSeen = new WeakSet();
 let tiltObserver = null;
-function drawTilt(sh) {
-  if (!PHONE.matches) {
-    sh.querySelectorAll(':scope>.card').forEach(c => {
-      c.style.transform = '';
-      c.style.opacity = '';
-      c.style.transformOrigin = '';
-    });
-    return;
+/* Where the cards of a shelf sit, read in one go before any of them is tilted: a read after a write would make the
+   browser work out its styles again, once per card. */
+function measureTilt(sh) {
+  const cards = [...sh.querySelectorAll(':scope>.card')];
+  if (!PHONE.matches || !cards.length) return { cards, flat: true };
+  return {
+    cards,
+    width: sh.clientWidth,
+    left: sh.scrollLeft,
+    cardWidth: cards[0].offsetWidth,
+    centers: cards.map(c => c.offsetLeft + c.offsetWidth / 2),
+  };
+}
+/* d: 0 for the leftmost card, which stays flat, more toward the right, less for a card leaving on the left */
+function tiltOf(d) {
+  if (d >= 0) {
+    const k = Math.min(d, 1.2);
+    return {
+      origin: '0% 50%',
+      transform: `perspective(700px) rotateY(${(-k * 24).toFixed(2)}deg) scale(${(1 - k * 0.12).toFixed(3)})`,
+      opacity: '',
+    };
   }
-  const w = sh.clientWidth,
-    sl = sh.scrollLeft,
-    cards = sh.querySelectorAll(':scope>.card');
-  if (!w || !cards.length) return;
-  const cw = cards[0].offsetWidth,
-    focal = sl + cw / 2 + 4;
-  cards.forEach(c => {
-    const ctr = c.offsetLeft + c.offsetWidth / 2,
-      d = (ctr - focal) / w; // 0 = leftmost card (flat), >0 toward the right, <0 leaving on the left
-    if (ctr < sl - cw || ctr > sl + w + cw) {
-      if (c.style.transform) {
-        c.style.transform = '';
-        c.style.opacity = '';
-      }
-      return;
-    }
-    if (d >= 0) {
-      const k = Math.min(d, 1.2);
-      c.style.transformOrigin = '0% 50%';
-      c.style.transform = `perspective(700px) rotateY(${(-k * 24).toFixed(2)}deg) scale(${(1 - k * 0.12).toFixed(3)})`;
-      c.style.opacity = '';
-    } else {
-      const k = Math.min(-d, 1);
-      c.style.transformOrigin = '100% 50%';
-      c.style.transform = `perspective(700px) rotateY(${(k * 55).toFixed(2)}deg) translateX(${(k * -18).toFixed(1)}px) scale(${(1 - k * 0.15).toFixed(3)})`;
-      c.style.opacity = (1 - k * 1.1).toFixed(2);
-    }
+  const k = Math.min(-d, 1);
+  return {
+    origin: '100% 50%',
+    transform: `perspective(700px) rotateY(${(k * 55).toFixed(2)}deg) translateX(${(k * -18).toFixed(1)}px) scale(${(1 - k * 0.15).toFixed(3)})`,
+    opacity: (1 - k * 1.1).toFixed(2),
+  };
+}
+function setTilt(card, tilt) {
+  card.style.transformOrigin = tilt.origin;
+  card.style.transform = tilt.transform;
+  card.style.opacity = tilt.opacity;
+}
+const FLAT = { origin: '', transform: '', opacity: '' };
+function applyTilt(m) {
+  if (m.flat) return m.cards.forEach(c => setTilt(c, FLAT));
+  if (!m.width) return;
+  const focal = m.left + m.cardWidth / 2 + 4;
+  m.cards.forEach((c, i) => {
+    const center = m.centers[i],
+      offScreen = center < m.left - m.cardWidth || center > m.left + m.width + m.cardWidth;
+    if (!offScreen) setTilt(c, tiltOf((center - focal) / m.width));
+    else if (c.style.transform) setTilt(c, FLAT);
   });
+}
+function drawTilt(sh) {
+  applyTilt(measureTilt(sh));
+}
+function drawTilts(shelves) {
+  [...shelves].map(measureTilt).forEach(applyTilt);
 }
 function bindTilt(root) {
   if (!CAN_TILT) return;
   if (!tiltObserver)
     tiltObserver = new IntersectionObserver(
-      es =>
-        es.forEach(e => {
-          e.target._cfOn = e.isIntersecting;
-          if (e.isIntersecting) drawTilt(e.target);
-        }),
+      es => {
+        es.forEach(e => (e.target._cfOn = e.isIntersecting));
+        drawTilts(es.filter(e => e.isIntersecting).map(e => e.target));
+      },
       { rootMargin: '100px 0px' },
     );
-  (root || document).querySelectorAll('.shelf').forEach(sh => {
-    if (tiltSeen.has(sh)) return;
-    tiltSeen.add(sh);
-    sh.classList.add('cf');
-    tiltObserver.observe(sh);
-    let raf = 0;
-    sh.addEventListener(
-      'scroll',
-      () => {
-        if (raf || !sh._cfOn) return;
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          drawTilt(sh);
-        });
-      },
-      { passive: true },
-    );
-    drawTilt(sh);
-  });
+  const fresh = [...(root || document).querySelectorAll('.shelf')].filter(sh => !tiltSeen.has(sh));
+  fresh.forEach(watchShelf);
+  drawTilts(fresh);
 }
-addEventListener('resize', () => $$('.shelf.cf').forEach(drawTilt), { passive: true });
-PHONE.addEventListener && PHONE.addEventListener('change', () => $$('.shelf.cf').forEach(drawTilt));
+function watchShelf(sh) {
+  tiltSeen.add(sh);
+  sh.classList.add('cf');
+  tiltObserver.observe(sh);
+  let raf = 0;
+  sh.addEventListener(
+    'scroll',
+    () => {
+      if (raf || !sh._cfOn) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        drawTilt(sh);
+      });
+    },
+    { passive: true },
+  );
+}
+addEventListener('resize', () => drawTilts($$('.shelf.cf')), { passive: true });
+PHONE.addEventListener && PHONE.addEventListener('change', () => drawTilts($$('.shelf.cf')));
 
 function keepCover(i) {
   i.classList.add('ok');

@@ -1,4 +1,28 @@
 /* Taps, long presses, swipes on rows and pages, the tab bar and search. */
+/* The finger rests on a card for about 100 ms before the tap: time enough to fetch and decode the cover its page shows
+   large, and to work out its colour, so the page change does not wait for them. */
+function prepareAlbumPage(card) {
+  const key = decodeURIComponent(card.getAttribute('href').slice('#album/'.length)),
+    album = albumsOf(tracks).find(a => a.key === key),
+    track = album && album.tracks[0];
+  if (!track) return;
+  tintFor(track);
+  if (!track.cover || keptCovers.has(track.cover)) return;
+  const img = new Image();
+  img.src = track.cover;
+  img.decode().then(
+    () => keepCover(img),
+    () => {}, // a cover that cannot load leaves its colour, as on the page
+  );
+}
+document.addEventListener(
+  'pointerdown',
+  e => {
+    const card = e.target.closest && e.target.closest('a.card[href^="#album/"]');
+    if (card) prepareAlbumPage(card);
+  },
+  { passive: true },
+);
 async function editProfile() {
   const saved = await profileModal(profiles.find(q => q.id === profile.id) || profile);
   if (!saved) return;

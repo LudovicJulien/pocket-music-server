@@ -280,7 +280,16 @@ function avatarHtml(name, cls) {
   return `<div class="cv av ${cls || ''}" style="background:${bg}"><b>${escapeHtml(ini)}</b>${im ? coverImg(im) : ''}</div>`;
 }
 const albumKey = track => (track.artist || '') + '\u0001' + (track.album || track.title);
-function albumsOf(tr) {
+/* Grouping a list of songs goes over every one of them: the groups of a list are kept until it is replaced, as
+   setLibrary() replaces the whole library. Callers only read them. */
+const groupings = { albums: new WeakMap(), artists: new WeakMap() };
+function groupedOnce(cache, tr, group) {
+  if (!cache.has(tr)) cache.set(tr, group(tr));
+  return cache.get(tr);
+}
+const albumsOf = tr => groupedOnce(groupings.albums, tr, groupAlbums),
+  artistsOf = tr => groupedOnce(groupings.artists, tr, groupArtists);
+function groupAlbums(tr) {
   const m = new Map();
   tr.forEach(track => {
     const k = albumKey(track);
@@ -289,7 +298,7 @@ function albumsOf(tr) {
   });
   return [...m.values()];
 }
-function artistsOf(tr) {
+function groupArtists(tr) {
   const m = new Map();
   tr.forEach(track => {
     const k = track.artist || 'Unknown artist';

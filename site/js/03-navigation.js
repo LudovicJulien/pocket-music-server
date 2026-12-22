@@ -94,11 +94,17 @@ const KEEPS_UNDER = CAN_TRANSITION && matchMedia('(pointer:coarse)').matches,
 let underPage = null;
 function keepUnder(h) {
   const m = $('#main'),
-    c = m.cloneNode(true),
+    view = $('#view'),
     b = getComputedStyle($('#pgbg')),
-    ms = $('.msearch', m),
-    cs = $('.msearch', c);
-  if (cs) cs.style.display = getComputedStyle(ms).display;
+    search = $('.msearch', m),
+    searchDisplay = search && getComputedStyle(search).display;
+  /* The page's own nodes move into the copy rather than being copied: render() is about to replace them, and their
+     covers stay decoded. Only the frame around them is cloned. */
+  const content = [...view.childNodes];
+  view.replaceChildren();
+  const c = m.cloneNode(true);
+  $('#view', c).append(...content);
+  if (search) $('.msearch', c).style.display = searchDisplay;
   $$('[id]', c).forEach(e => {
     const k = { vback: 'vb', vhead: 'vh', view: 'vw' }[e.id];
     if (k) e.classList.add(k);
@@ -108,6 +114,8 @@ function keepUnder(h) {
   c.removeAttribute('style');
   /* a cover still named for a flight would make the next page change fail */
   $$('[style]', c).forEach(e => (e.style.viewTransitionName = ''));
+  /* the copy never draws more of its lists */
+  $$('.lz', c).forEach(e => e.replaceWith());
   keptUnders.delete(h);
   keptUnders.set(h, { el: c, bg: +b.opacity > 0.5 ? b.backgroundColor : '' });
   if (keptUnders.size > 6) keptUnders.delete(keptUnders.keys().next().value);
@@ -263,11 +271,12 @@ function describeVisit(target) {
     changed = target.key !== lastPageKey;
   if (changed && prev) rememberScroll(prev);
   const fromParent = !browserSlid && navStack[navStack.length - 2] !== target.hash.slice(1);
-  if (KEEPS_UNDER && changed && prev && PARENT_PAGE[target.name] && fromParent) keepUnder(prev);
   const direction = trackNav(target.hash.slice(1) || 'home'),
     back = changed && direction === 'back';
   lastHash = target.hash;
   const nav = { ...target, prev, changed, back, still: changed && !!prev && browserSlid, swipe: changed && swiped };
+  /* kept once the old page has been photographed for the transition, see render() */
+  nav.keepAs = KEEPS_UNDER && changed && prev && PARENT_PAGE[target.name] && fromParent ? prev : null;
   browserSlid = swiped = false;
   /* the entrance is for a first visit: played again, it reads as a flash */
   nav.again = visited.has(target.key);
@@ -330,6 +339,7 @@ function transition(nav) {
   }
 }
 function render(nav) {
+  if (nav.keepAs) keepUnder(nav.keepAs);
   if (nav.changed) {
     dockMin(false);
     $('#main').style.transform = '';
@@ -381,12 +391,11 @@ function restoreScroll(nav) {
   main.style.scrollBehavior = 'auto';
   main.scrollTop = memo ? memo.y : 0;
   main.style.scrollBehavior = '';
-  if (memo)
-    $$('#view .shelf').forEach((e, i) => {
-      if (!memo.x[i]) return;
-      e.scrollLeft = memo.x[i];
-      drawTilt(e);
-    });
+  if (memo) {
+    const shelves = $$('#view .shelf');
+    shelves.forEach((e, i) => (e.scrollLeft = memo.x[i] || 0));
+    drawTilts(shelves.filter((e, i) => memo.x[i]));
+  }
   if (!nav.src && !nav.still && !nav.swipe && !nav.again) {
     void view.offsetWidth;
     view.classList.add('enter');
