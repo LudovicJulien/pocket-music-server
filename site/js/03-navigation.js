@@ -175,14 +175,7 @@ const bgSettled = async wait => {
 function endFlight() {
   flight = null;
   setFlyingCover(null);
-  $$('#view .vt-hero').forEach(c => {
-    c.classList.remove('vt-hero');
-    const sh = c.closest('.shelf.cf');
-    if (!sh) return;
-    c.classList.add('tilting');
-    drawTilt(sh);
-    setTimeout(() => c.classList.remove('tilting'), 400);
-  });
+  $$('#view .vt-hero').forEach(c => c.classList.remove('vt-hero'));
 }
 /* let the visible covers decode before the transition photographs the page */
 const settle = () =>
@@ -317,12 +310,6 @@ function transition(nav) {
   const root = document.documentElement;
   root.classList.add('paging');
   root.classList.toggle('paging-tap', !nav.swipe);
-  /* Safari flies the cover without the tilt of its card: a card of a tilted shelf goes flat while its cover leaves */
-  const tilted = nav.opening && nav.src && nav.src.closest('.shelf.cf>.card');
-  if (tilted) {
-    tilted.style.transform = '';
-    tilted.style.opacity = '';
-  }
   try {
     const t = (flight = document.startViewTransition(() => {
       render(nav);
@@ -412,8 +399,6 @@ function landCover(nav) {
     visible = target && inView(target);
   if (visible && card) {
     card.classList.add('vt-hero');
-    card.style.transform = '';
-    card.style.opacity = '';
   }
   setFlyingCover(visible ? target : null);
   if (nav.zoom) mapZoom(nav.zoom, visible ? target : null);

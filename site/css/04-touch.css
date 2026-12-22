@@ -339,12 +339,6 @@ html.paging-tap::view-transition-new(root) {
     transform: translateY(8px);
   }
 }
-/* a card of a tilted shelf takes its tilt back once the cover has landed on it, flat */
-.shelf.cf > .card.tilting {
-  transition:
-    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.35s;
-}
 ::view-transition-old(hero),
 ::view-transition-new(hero) {
   height: 100%;

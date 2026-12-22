@@ -165,6 +165,15 @@ def tearDownModule():
     shared.board.stop()
 
 
+# the keyframes of the flying cover's move, caught on the first frame of the next page change
+FLIGHT_WATCH = """() => { window.flightFrames = new Promise(done => { const look = () => {
+  const move = document.getAnimations()
+    .find(a => a.effect && a.effect.pseudoElement === '::view-transition-group(hero)');
+  if (move) done(move.effect.getKeyframes().map(k => k.transform)); else requestAnimationFrame(look);
+}; look(); }); }"""
+FLIGHT_FRAMES = "Promise.race([window.flightFrames, new Promise(r => setTimeout(() => r(['no flight']), 3000))])"
+
+
 class AppTest:
     """The tests, run once per browser by the classes at the end."""
 
@@ -236,6 +245,22 @@ class AppTest:
         before = self.page.evaluate(look)
         self.page.evaluate("document.documentElement.classList.add('paging', 'paging-tap')")
         self.assertEqual(self.page.evaluate(look), before)
+
+    def test_a_cover_flies_back_onto_its_card_tilted(self):
+        # the card used to be flattened for the flight, then tilted back into place once the cover had landed
+        self.page.evaluate("location.hash = '#home'")
+        self.wait_idle()
+        card = self.page.locator("#view .shelf a.card[href^='#album']").nth(2)
+        self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
+        card.click()
+        self.page.wait_for_selector("#view .dh")
+        self.wait_idle()
+        self.page.evaluate(FLIGHT_WATCH)
+        self.page.locator(".mback").first.click()
+        frames = self.page.evaluate(FLIGHT_FRAMES)
+        self.assertIn("matrix3d", frames[-1])
+        self.wait_idle()
+        self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
 
     def test_swipe_right_closes_the_album(self):
         # WebKit on Linux has touch events but cannot make them: new Touch() is refused

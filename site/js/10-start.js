@@ -257,7 +257,7 @@ function drawTilt(sh) {
   cards.forEach(c => {
     const ctr = c.offsetLeft + c.offsetWidth / 2,
       d = (ctr - focal) / w; // 0 = leftmost card (flat), >0 toward the right, <0 leaving on the left
-    if (ctr < sl - cw || ctr > sl + w + cw || c.classList.contains('vt-hero')) {
+    if (ctr < sl - cw || ctr > sl + w + cw) {
       if (c.style.transform) {
         c.style.transform = '';
         c.style.opacity = '';
