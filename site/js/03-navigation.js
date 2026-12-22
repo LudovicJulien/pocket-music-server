@@ -52,7 +52,7 @@ function trackNav(h) {
   if (navStack.length > 60) navStack.shift();
   return 'fwd';
 }
-const CAN_TRANSITION = !!document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+const CAN_ANIMATE = !matchMedia('(prefers-reduced-motion:reduce)').matches;
 const DETAIL_PAGES = new Set(['album', 'artist', 'playlist']),
   scrollMemo = new Map(),
   visited = new Set();
@@ -85,11 +85,10 @@ const inView = e => {
 /* The back swipe of iOS slides the previous page in by itself: animating again would play the return twice.
    Elsewhere (Android, desktop) the browser says so with hasUAVisualTransition. */
 let browserSlid = false,
-  swiped = false,
-  zoomStart = 0;
+  swiped = false;
 /* A page left for a page with a back button is kept as a copy, shown behind that page while it is swiped away.
    The copy has no ids, so that it is never found in place of the page itself. */
-const KEEPS_UNDER = CAN_TRANSITION && matchMedia('(pointer:coarse)').matches,
+const KEEPS_UNDER = CAN_ANIMATE && matchMedia('(pointer:coarse)').matches,
   keptUnders = new Map();
 let underPage = null;
 function keepUnder(h) {
@@ -112,8 +111,6 @@ function keepUnder(h) {
   });
   c.removeAttribute('id');
   c.removeAttribute('style');
-  /* a cover still named for a flight would make the next page change fail */
-  $$('[style]', c).forEach(e => (e.style.viewTransitionName = ''));
   /* the copy never draws more of its lists */
   $$('.lz', c).forEach(e => e.replaceWith());
   keptUnders.delete(h);
@@ -161,31 +158,83 @@ function unzoom() {
     m.style.borderRadius =
     m.style.backgroundColor =
     m.style.backgroundImage =
-    m.style.viewTransitionName =
+    m.style.opacity =
       '';
   document.body.classList.remove('zooming');
 }
-/* One cover at a time flies between a card and its page. Naming another one releases the previous,
-   and the end of an interrupted flight must not touch the one that replaced it. */
-let flight = null,
-  flying = null;
-function setFlyingCover(el) {
-  if (flying) flying.style.viewTransitionName = '';
-  flying = el;
-  if (el) el.style.viewTransitionName = 'hero';
+/* One cover at a time flies between a card and its page, as a copy above them both. It used to fly in a View
+   Transition, but Safari draws everything flat while one runs: the tilted cards of the shelves showed straight
+   until it ended, and the glass of the dock lost its blur. */
+const FLIGHT = { duration: 460, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' };
+let flight = null;
+/* Where a cover is drawn: its box before any tilt, the tilt of its card turned around that card's own origin,
+   and the picture it shows */
+function coverPose(cv) {
+  const card = cv.closest('.shelf.cf > .card'),
+    tilt = card ? card.style.transform : '',
+    img = [...cv.querySelectorAll('img')].pop(),
+    src = img ? img.currentSrc || img.src : '';
+  if (!tilt) return { cv, src, box: cv.getBoundingClientRect(), tilt: '' };
+  card.style.transform = '';
+  const box = cv.getBoundingClientRect(),
+    c = card.getBoundingClientRect(),
+    [ox, oy] = getComputedStyle(card).transformOrigin.split(' ').map(parseFloat);
+  card.style.transform = tilt;
+  const x = c.left + ox - box.left,
+    y = c.top + oy - box.top;
+  return { cv, src, box, tilt: `translate(${x}px,${y}px) ${tilt} translate(${-x}px,${-y}px)` };
 }
-/* the background takes its colour and the covers decode before the transition starts, at once after a swipe */
+/* the transform that draws an element laid out on `base` the way `pose` is drawn */
+const poseOn = (base, { box, tilt }) =>
+  `translate(${box.left - base.left}px,${box.top - base.top}px) ${tilt} scale(${box.width / base.width},${box.height / base.height})`;
+/* From one pose to the other; without a place to land (a card off screen), the cover fades where it was. */
+function flyCover(from, to) {
+  endFlight();
+  const base = (to || from).box,
+    el = document.createElement('div');
+  el.className = 'flight';
+  Object.assign(el.style, {
+    left: base.left + 'px',
+    top: base.top + 'px',
+    width: base.width + 'px',
+    height: base.height + 'px',
+    borderRadius: getComputedStyle((to || from).cv).borderRadius,
+  });
+  const pictures = [from, to].filter(p => p && p.src).map(p => Object.assign(new Image(), { src: p.src, alt: '' }));
+  el.append(...pictures);
+  document.body.append(el);
+  const start = poseOn(base, from),
+    end = to ? poseOn(base, to) : start + ' scale(0.85)',
+    move = el.animate(
+      [
+        { transform: start, opacity: 1 },
+        { transform: end, opacity: to ? 1 : 0 },
+      ],
+      FLIGHT,
+    );
+  /* the picture of the place it lands on comes over the one it left with */
+  if (pictures.length > 1) pictures[1].animate([{ opacity: 0 }, { opacity: 1 }], FLIGHT);
+  const covers = [from.cv, to && to.cv].filter(Boolean);
+  covers.forEach(cv => cv.classList.add('flying'));
+  const mine = (flight = { el, covers });
+  return move.finished.then(
+    () => flight === mine && endFlight(),
+    () => {},
+  );
+}
+function endFlight() {
+  if (!flight) return;
+  flight.el.remove();
+  flight.covers.forEach(cv => cv.classList.remove('flying'));
+  flight = null;
+}
+/* the background takes its colour once the covers have decoded, at once after a swipe */
 const bgSettled = async wait => {
   await Promise.race([Promise.all([tinted, wait]), sleep(160)]);
   void getComputedStyle($('#pgbg')).opacity;
   document.body.classList.remove('bgcut');
 };
-function endFlight() {
-  flight = null;
-  setFlyingCover(null);
-  $$('#view .vt-hero').forEach(c => c.classList.remove('vt-hero'));
-}
-/* let the visible covers decode before the transition photographs the page */
+/* let the visible covers decode before the page is shown */
 const settle = () =>
   Promise.race([
     Promise.all(
@@ -258,7 +307,7 @@ function rememberScroll(hash) {
 }
 /* the cover that flies: opening, from the tapped card to the cover of the page; closing, from that cover back to its card */
 function flyingSource(nav) {
-  if (!CAN_TRANSITION || !nav.changed || !nav.prev || nav.still) return null;
+  if (!CAN_ANIMATE || !nav.changed || !nav.prev || nav.still) return null;
   if (nav.opening) {
     const card = cardFor(nav.hash);
     return card && $('.cv', card);
@@ -275,7 +324,7 @@ function describeVisit(target) {
     back = changed && direction === 'back';
   lastHash = target.hash;
   const nav = { ...target, prev, changed, back, still: changed && !!prev && browserSlid, swipe: changed && swiped };
-  /* kept once the old page has been photographed for the transition, see render() */
+  /* kept once the cover to fly has been found on it, see render() */
   nav.keepAs = KEEPS_UNDER && changed && prev && PARENT_PAGE[target.name] && fromParent ? prev : null;
   browserSlid = swiped = false;
   /* the entrance is for a first visit: played again, it reads as a flash */
@@ -285,16 +334,6 @@ function describeVisit(target) {
   nav.closing = !nav.opening && DETAIL_PAGES.has(pageName(decodeURIComponent(prev.slice(1))));
   nav.src = flyingSource(nav);
   return nav;
-}
-/* where the page and its cover are on screen when the finger lets go of a zoom swipe */
-function zoomAtRelease(nav) {
-  const zoom =
-    nav.swipe && nav.closing && nav.src && zoomStart
-      ? { s: zoomStart, A: $('#main').getBoundingClientRect(), C: nav.src.getBoundingClientRect() }
-      : null;
-  zoomStart = 0;
-  if (zoom) $('#main').style.viewTransitionName = 'page';
-  return zoom;
 }
 function stopPageWork() {
   clearTimeout(jobTimer);
@@ -306,43 +345,23 @@ function stopPageWork() {
 function route() {
   stopPageWork();
   const nav = describeVisit(parseHash());
-  nav.zoom = zoomAtRelease(nav);
-  if (nav.src || (CAN_TRANSITION && nav.swipe)) transition(nav);
+  /* a swipe has already sent its page away, see 08-gestures.js */
+  if (nav.src && !nav.swipe) transition(nav);
   else {
     render(nav);
     bgSettled();
   }
 }
-/* a page swiped away fades from where the finger left it, even without a cover to send back */
+/* opened or closed with a tap: the new page fades in while the cover flies */
 function transition(nav) {
-  setFlyingCover(nav.src);
-  const root = document.documentElement;
-  root.classList.add('paging');
-  try {
-    const t = (flight = document.startViewTransition(() => {
-      render(nav);
-      return bgSettled(nav.back ? settle() : null);
-    }));
-    /* a swipe ends on the page behind, already in view */
-    if (!nav.swipe) t.ready.then(arrive, () => {});
-    t.finished.finally(() => {
-      if (flight === t) {
-        endFlight();
-        root.classList.remove('paging');
-      }
-    });
-  } catch {
-    // a transition already running: the page changes without one
-    root.classList.remove('paging');
-    endFlight();
-    render(nav);
-    bgSettled();
-  }
+  const from = inView(nav.src) ? coverPose(nav.src) : null;
+  render(nav);
+  bgSettled(nav.back ? settle() : null);
+  arrive();
+  if (from) flyCover(from, landing(nav));
 }
 /* The page opened or closed with a tap fades in from dark: the old one is gone at once, so the texts of the two
-   pages never show over each other, while the cover flies. It is the live page, not a picture of it (see
-   04-touch.css): started once the transition is ready, before its first frame, so it never shows at full strength
-   first. */
+   pages never show over each other. */
 function arrive() {
   $('#main').animate(
     [
@@ -371,7 +390,6 @@ function render(nav) {
   if (nav.name !== 'search') $('#q').value = $('#q2').value = '';
   afterRender(nav.name);
   if (nav.changed) restoreScroll(nav);
-  if (nav.src) landCover(nav);
 }
 function drawPage(nav) {
   const { name, arg, back, still, changed } = nav,
@@ -421,27 +439,10 @@ function restoreScroll(nav) {
   }
 }
 /* the cover lands on the page's cover when opening, on its card when closing, if that one is on screen */
-function landCover(nav) {
+function landing(nav) {
   const card = nav.opening ? null : cardFor(nav.prev),
-    target = nav.opening ? $('#view .dh>.cv') : card && $('.cv', card),
-    visible = target && inView(target);
-  if (visible && card) {
-    card.classList.add('vt-hero');
-  }
-  setFlyingCover(visible ? target : null);
-  if (nav.zoom) mapZoom(nav.zoom, visible ? target : null);
-}
-/* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
-   or onto a smaller one in its place when the card is not on screen. */
-function mapZoom({ s, A, C }, target) {
-  const T = target
-      ? target.getBoundingClientRect()
-      : { left: C.left + C.width * 0.2, top: C.top + C.width * 0.2, width: C.width * 0.6 },
-    k = T.width / C.width,
-    style = document.documentElement.style;
-  style.setProperty('--zk', k);
-  style.setProperty('--zx', (T.left - A.left - k * (C.left - A.left)) / s + 'px');
-  style.setProperty('--zy', (T.top - A.top - k * (C.top - A.top)) / s + 'px');
+    target = nav.opening ? $('#view .dh>.cv') : card && $('.cv', card);
+  return target && inView(target) ? coverPose(target) : null;
 }
 /* the menu entry that stays lit on a page of its own */
 const NAV_PARENT = { album: 'albums', artist: 'artists', playlist: 'playlists' };

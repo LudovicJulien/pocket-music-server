@@ -351,8 +351,8 @@ document.addEventListener('keydown', e => {
     return false;
   };
   /* A page opened from a cover is swiped away by zooming, as it came: it shrinks and follows the finger,
-    then route() sends it back into its card. Other pages slide sideways, over the page behind that follows a little slower. */
-  const zoomable = () => CAN_TRANSITION && !!$('#view .dh>.cv');
+    then shrinks back into its card. Other pages slide sideways, over the page behind that follows a little slower. */
+  const zoomable = () => CAN_ANIMATE && !!$('#view .dh>.cv');
   const KICK = 0.3,
     under = p => {
       if (underPage) underPage.style.setProperty('--dim', (0.45 * (1 - p)).toFixed(3));
@@ -382,7 +382,7 @@ document.addEventListener('keydown', e => {
     const from = root.style.transform,
       r = root.style.borderRadius || '0px';
     root.style.transform = '';
-    zoomStart = 0;
+    root.style.opacity = '';
     if (!from || matchMedia('(prefers-reduced-motion:reduce)').matches) {
       look(false);
       return;
@@ -408,6 +408,38 @@ document.addEventListener('keydown', e => {
         },
         () => {},
       );
+  };
+  /* A page zoomed away shrinks into its card on the page behind and fades, while its cover lands on the card's.
+     The page behind is the copy kept when the page was opened: the card waiting there is hidden (ugone). */
+  const shrinkIntoCard = () => {
+    const cover = $('#view .dh>.cv'),
+      card = $('.ugone .cv', underPage),
+      from = coverPose(cover),
+      to = card && inView(card) ? coverPose(card) : null,
+      C = from.box,
+      T = to ? to.box : { left: C.left + C.width * 0.2, top: C.top + C.width * 0.2, width: C.width * 0.6 },
+      k = T.width / C.width,
+      now = root.style.transform;
+    /* the shrink is worked out on the screen, then written before the zoom the finger left (about the page's centre) */
+    root.style.transform = '';
+    const R = root.getBoundingClientRect(),
+      cx = R.left + R.width / 2,
+      cy = R.top + R.height / 2;
+    root.style.transform = `translate(${T.left - k * C.left + (k - 1) * cx}px,${T.top - k * C.top + (k - 1) * cy}px) scale(${k}) ${now}`;
+    root.style.opacity = '0';
+    root.animate(
+      [
+        { transform: now, opacity: 1 },
+        { opacity: 0.12, offset: 0.55 },
+        { transform: root.style.transform, opacity: 0 },
+      ],
+      FLIGHT,
+    );
+    if (underPage) {
+      underPage.classList.add('go');
+      under(0);
+    }
+    return flyCover(from, to);
   };
   const drop = () => {
     const on = g && g.mode === 'x';
@@ -460,8 +492,7 @@ document.addEventListener('keydown', e => {
       g.dx = Math.max(0, e.touches[0].clientX - g.x);
       if (g.zoom) {
         const p = Math.min(1, g.dx / innerWidth);
-        g.s = 1 - 0.3 * p;
-        root.style.transform = `translate(${g.dx * 0.5}px,${dy * 0.4}px) scale(${g.s})`;
+        root.style.transform = `translate(${g.dx * 0.5}px,${dy * 0.4}px) scale(${1 - 0.3 * p})`;
         root.style.borderRadius = Math.min(40, g.dx * 0.5) + 'px';
         under(p);
       } else {
@@ -480,7 +511,7 @@ document.addEventListener('keydown', e => {
   );
   root.addEventListener('touchend', e => {
     if (!g) return;
-    const { mode, dx, own, t, zoom, s } = g;
+    const { mode, dx, own, t, zoom } = g;
     g = null;
     if (!mode) {
       if (own && !e.defaultPrevented) e.target.click();
@@ -496,10 +527,10 @@ document.addEventListener('keydown', e => {
     /* a sliding page leaves the screen before the page behind takes its place */
     const go = () => {
       swiped = true;
-      zoomStart = zoom ? s : 0;
       b.click();
     };
-    if (!zoom && underPage && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    if (zoom && underPage && CAN_ANIMATE) shrinkIntoCard().then(go, go);
+    else if (!zoom && underPage && CAN_ANIMATE) {
       const from = root.style.transform,
         d = Math.round(Math.max(160, Math.min(320, (innerWidth - dx) * 0.9)));
       root.style.transform = `translateX(${innerWidth}px)`;

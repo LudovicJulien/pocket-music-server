@@ -170,13 +170,18 @@ def tearDownModule():
     shared.board.stop()
 
 
-# the keyframes of the flying cover's move, caught on the first frame of the next page change
+# what a page change looks like on the first frame the flying cover shows: the keyframes of its move, the opacity
+# of the new page, and how many View Transition animations run alongside (Safari draws them without 3D)
 FLIGHT_WATCH = """() => { window.flightFrames = new Promise(done => { const look = () => {
-  const move = document.getAnimations()
-    .find(a => a.effect && a.effect.pseudoElement === '::view-transition-group(hero)');
-  if (move) done(move.effect.getKeyframes().map(k => k.transform)); else requestAnimationFrame(look);
+  const el = document.querySelector('.flight'), move = el && el.getAnimations()[0];
+  if (move) done({
+    frames: move.effect.getKeyframes().map(k => k.transform),
+    page: getComputedStyle(document.querySelector('#main')).opacity,
+    transitions: document.getAnimations()
+      .filter(a => a.effect && (a.effect.pseudoElement || '').startsWith('::view-transition')).length,
+  }); else requestAnimationFrame(look);
 }; look(); }); }"""
-FLIGHT_FRAMES = "Promise.race([window.flightFrames, new Promise(r => setTimeout(() => r(['no flight']), 3000))])"
+FLIGHT = "Promise.race([window.flightFrames, new Promise(r => setTimeout(() => r(null), 3000))])"
 
 
 class AppTest:
@@ -210,7 +215,10 @@ class AppTest:
 
     def wait_idle(self):
         """Until no page change is running."""
-        self.page.wait_for_function("() => !document.documentElement.classList.contains('paging')", timeout=5000)
+        self.page.wait_for_function(
+            "() => !document.querySelector('.flight') && !document.querySelector('#main').getAnimations().length",
+            timeout=5000,
+        )
         self.page.wait_for_timeout(150)
 
     def open_album(self):
@@ -244,15 +252,16 @@ class AppTest:
     def test_the_texts_keep_their_size_during_a_page_change(self):
         # the class set on the page during a change was once also the class of page titles: every text took the
         # titles' tighter letter spacing, then sprang back wider when the change ended
-        self.open_album()
         look = """() => [...document.querySelectorAll('#view .dh p, #view .row .rt')]
             .map(e => { const s = getComputedStyle(e); return [s.fontWeight, s.letterSpacing, s.fontSize]; })"""
-        before = self.page.evaluate(look)
-        self.page.evaluate("document.documentElement.classList.add('paging')")
-        self.assertEqual(self.page.evaluate(look), before)
+        self.page.locator("a.card[href^='#album']").first.click()
+        self.page.wait_for_selector(".flight", state="attached")
+        during = self.page.evaluate(look)
+        self.wait_idle()
+        self.assertEqual(during, self.page.evaluate(look))
 
     def test_a_cover_flies_back_onto_its_card_tilted(self):
-        # the card used to be flattened for the flight, then tilted back into place once the cover had landed
+        # Safari draws a View Transition without 3D: the cards showed straight until the cover had landed
         self.page.evaluate("location.hash = '#home'")
         self.wait_idle()
         card = self.page.locator("#view .shelf a.card[href^='#album']").nth(2)
@@ -262,32 +271,24 @@ class AppTest:
         self.wait_idle()
         self.page.evaluate(FLIGHT_WATCH)
         self.page.locator(".mback").first.click()
-        frames = self.page.evaluate(FLIGHT_FRAMES)
-        self.assertIn("matrix3d", frames[-1])
+        flight = self.page.evaluate(FLIGHT)
+        self.assertIsNotNone(flight, "no cover flew")
+        self.assertIn("rotateY", flight["frames"][-1])
+        self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
         self.wait_idle()
         self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
+        self.assertEqual(self.page.locator(".cv.flying").count(), 0)
 
-    def test_a_page_change_pictures_only_the_flying_cover(self):
-        # Safari's pictures of a page change lose the dock's blur and the depth of tilted cards: the page, the dock
-        # and the player stay live, and only the cover flies as a picture
+    def test_a_page_change_runs_no_view_transition(self):
+        # the page, its tilted cards and the dock's glass stay as they are drawn; the new page fades in
         self.page.evaluate("location.hash = '#home'")
         self.wait_idle()
-        self.page.evaluate(
-            """() => { window.pictured = new Promise(done => { const look = () => {
-              const named = document.getAnimations().map(a => a.effect && a.effect.pseudoElement)
-                .filter(p => p && p.startsWith('::view-transition'));
-              const page = getComputedStyle(document.querySelector('#main')).opacity;
-              if (named.length) done([...new Set(named), page]); else requestAnimationFrame(look);
-            }; look(); }); }"""
-        )
+        self.page.evaluate(FLIGHT_WATCH)
         self.page.locator("#view .shelf a.card[href^='#album']").nth(1).click()
-        pictured = self.page.evaluate(
-            "Promise.race([window.pictured, new Promise(r => setTimeout(() => r(['none']), 3000))])"
-        )
-        *named, page_opacity = pictured
-        self.assertTrue(named and all("(hero)" in p for p in named), pictured)
-        # the new page is live, and fades in
-        self.assertLess(float(page_opacity), 1)
+        flight = self.page.evaluate(FLIGHT)
+        self.assertIsNotNone(flight, "no cover flew")
+        self.assertEqual(flight["transitions"], 0)
+        self.assertLess(float(flight["page"]), 1)
         self.wait_idle()
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('#main')).opacity"), "1")
 

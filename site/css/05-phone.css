@@ -97,8 +97,8 @@
     opacity: 0;
   }
 }
-#view.stag .grid > .card:not(.vt-hero),
-#view.stag .shelf > .card:not(.vt-hero) {
+#view.stag .grid > .card:not(:has(> .cv.flying)),
+#view.stag .shelf > .card:not(:has(> .cv.flying)) {
   animation: cardin 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes cardin {
@@ -119,8 +119,8 @@
   transition: box-shadow 0.3s;
 }
 /* the first twelve cards of a shelf or grid come in one after the other: --i is set by route() */
-#view.stag .grid > .card:not(.vt-hero),
-#view.stag .shelf > .card:not(.vt-hero) {
+#view.stag .grid > .card:not(:has(> .cv.flying)),
+#view.stag .shelf > .card:not(:has(> .cv.flying)) {
   animation-delay: calc(var(--i, 0) * 35ms);
 }
 /* an album page takes the colour of its cover, see pageTint() */

@@ -310,39 +310,23 @@ main {
     transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
     opacity 0.32s !important;
 }
-/* View Transitions: Safari 18+, Chrome Android.
-   During a page change the browser shows pictures of the named elements, and Safari's pictures lose what its
-   compositor draws: the blur behind the dock's glass and the depth of the tilted cards, which showed flat until
-   the change ended. So the page itself is not pictured: only the flying cover is, and a page swiped away. The
-   dock, the player and the new page stay live; the new page fades in on its own (arrive() in 03-navigation.js). */
-html.paging {
-  view-transition-name: none;
+/* the cover flying between a card and its page, see flyCover() */
+.flight {
+  position: fixed;
+  z-index: 75;
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: 0 0;
 }
-::view-transition-group(hero) {
-  animation-duration: 0.46s;
-  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
-}
-::view-transition-old(hero),
-::view-transition-new(hero) {
+.flight img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
   object-fit: cover;
 }
-/* a page swiped away shrinks into the card it was opened from, while its cover lands on the card's (see route()) */
-::view-transition-group(page) {
-  animation: none;
-}
-::view-transition-old(page) {
-  transform-origin: 0 0;
-  animation: pgzoom 0.46s cubic-bezier(0.32, 0.72, 0, 1) both;
-}
-@keyframes pgzoom {
-  55% {
-    opacity: 0.12;
-  }
-  to {
-    transform: translate(var(--zx), var(--zy)) scale(var(--zk));
-    opacity: 0;
-  }
+.cv.flying {
+  visibility: hidden;
 }
 body.zooming #pgbg {
   opacity: 0;
