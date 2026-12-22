@@ -122,14 +122,14 @@ function listenTo(a) {
       if (crossfade && a === crossfade.b) cancelCrossfade();
       return;
     }
-    const c = currentTrack();
-    if (!c) return;
+    const track = currentTrack();
+    if (!track) return;
     /* the board may have replaced the file (volume normalised): reload the library and resume at the same position */
-    if (retryFile !== c.id) {
-      retryFile = c.id;
+    if (retryFile !== track.id) {
+      retryFile = track.id;
       const pos = a.currentTime || 0;
       await loadLibrary();
-      const f = fileOf(c);
+      const f = fileOf(track);
       if (f && !a.src.endsWith(f)) {
         a.src = f;
         if (pos)
@@ -151,7 +151,7 @@ function listenTo(a) {
       showTrack();
       return toast('Several songs could not be played. Playback stopped.');
     }
-    toast('Can’t play “' + c.title + '”');
+    toast('Can’t play “' + track.title + '”');
     setTimeout(() => next(true), 800);
   });
   a.addEventListener('playing', () => {
@@ -218,19 +218,19 @@ const sourceOf = t => {
 };
 /* enough of the current track is loaded for the download not to slow it down */
 function buffered() {
-  const a = audio,
-    t = a.currentTime,
-    b = a.buffered;
-  if (!a.duration) return false;
+  const track = audio,
+    t = track.currentTime,
+    b = track.buffered;
+  if (!track.duration) return false;
   for (let i = 0; i < b.length; i++)
-    if (b.start(i) <= t + 0.5 && b.end(i) >= Math.min(t + 20, a.duration - 1)) return true;
+    if (b.start(i) <= t + 0.5 && b.end(i) >= Math.min(t + 20, track.duration - 1)) return true;
   return false;
 }
 async function preloadNext() {
   const ni = nextIndex(),
-    t = queue[ni];
-  if (!t || ni === queueIndex || repeat === 2 || !((t.duration || 0) <= PRELOAD_MAX_S)) return;
-  const file = fileOf(t);
+    track = queue[ni];
+  if (!track || ni === queueIndex || repeat === 2 || !((track.duration || 0) <= PRELOAD_MAX_S)) return;
+  const file = fileOf(track);
   if (preload.file === file || !buffered()) return;
   if (preload.ctl) preload.ctl.abort();
   if (preload.url) oldPreloads.push(preload.url);
@@ -503,19 +503,19 @@ function swapNowPlaying() {
   });
 }
 function showTrack() {
-  const t = currentTrack(),
-    pl = !audio.paused && !!t;
+  const track = currentTrack(),
+    pl = !audio.paused && !!track;
   document.body.classList.toggle('is-playing', pl);
   const icon = pl ? icons.pause : icons.play;
   $('#play').innerHTML = icon;
   $('#nplay').innerHTML = icon;
   if (showTrack.pl !== undefined && showTrack.pl !== pl) ['#play', '#nplay'].forEach(s => replay($(s), 'pp'));
   showTrack.pl = pl;
-  $('#pcv').innerHTML = t
-    ? coverHtml(t, '', 'thumb')
+  $('#pcv').innerHTML = track
+    ? coverHtml(track, '', 'thumb')
     : `<div class="cv" style="width:50px;background:#2c2c2e"><span>${icons.note}</span></div>`;
-  setMarquee('#pt', t ? t.title : 'Nothing playing');
-  setMarquee('#pa', t ? t.artist : ' ');
+  setMarquee('#pt', track ? track.title : 'Nothing playing');
+  setMarquee('#pa', track ? track.artist : ' ');
   ['#shuf', '#nshuf'].forEach(s => {
     $(s).classList.toggle('on', shuffle);
   });
@@ -528,29 +528,29 @@ function showTrack() {
     $(s).classList.toggle('on', repeat > 0);
     $(s).innerHTML = repeat === 2 ? icons.rep1 : icons.rep;
   });
-  if (t) {
-    if ($('#ncv').dataset.id !== t.id) {
-      $('#ncv').innerHTML = coverHtml(t).replace(' loading="lazy"', '');
-      $('#ncv').dataset.id = t.id;
+  if (track) {
+    if ($('#ncv').dataset.id !== track.id) {
+      $('#ncv').innerHTML = coverHtml(track).replace(' loading="lazy"', '');
+      $('#ncv').dataset.id = track.id;
     }
-    if (swapNowPlaying.id !== t.id) {
+    if (swapNowPlaying.id !== track.id) {
       const first = swapNowPlaying.id == null;
-      swapNowPlaying.id = t.id;
+      swapNowPlaying.id = track.id;
       if (!first) swapNowPlaying();
     }
-    setMarquee('#nt', t.title);
-    setMarquee('#na', t.artist);
+    setMarquee('#nt', track.title);
+    setMarquee('#na', track.artist);
     $('#nfav').innerHTML = icons.heart;
-    $('#nfav').classList.toggle('on', favs.has(t.id));
-    $('#nfav svg').style.fill = favs.has(t.id) ? 'currentColor' : 'none';
-    tintFor(t).then(c => {
-      if (currentTrack() === t) {
+    $('#nfav').classList.toggle('on', favs.has(track.id));
+    $('#nfav svg').style.fill = favs.has(track.id) ? 'currentColor' : 'none';
+    tintFor(track).then(c => {
+      if (currentTrack() === track) {
         $('#np').style.setProperty('--npc', darkened(c, 88));
         applyTheme(c);
       }
     });
   }
-  $$('.row').forEach(r => r.classList.toggle('playing', !!t && r.dataset.id === t.id));
+  $$('.row').forEach(r => r.classList.toggle('playing', !!track && r.dataset.id === track.id));
   renderQueue();
   mediaSession();
 }
@@ -563,8 +563,8 @@ function queueFrom() {
   if (p) return p.name;
   if (n > 1 && n === tracks.length) return 'your library';
   for (const [key, name] of [
-    [albumKey, t => t.album || t.title],
-    [t => t.artist || '', t => t.artist],
+    [albumKey, track => track.album || track.title],
+    [track => track.artist || '', track => track.artist],
   ]) {
     const m = new Map();
     listOrder.forEach(t => m.set(key(t), (m.get(key(t)) || 0) + 1));
@@ -590,8 +590,8 @@ function renderQueue() {
   q.innerHTML = queue
     .slice(queueIndex + 1)
     .map(
-      (t, i) =>
-        `${!only && queueIndex + 1 + i === at ? `<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>` : ''}<div class="qi" data-qi="${queueIndex + 1 + i}" role="button" tabindex="0">${coverHtml(t, '', 'thumb')}<div class="qt"><div class="t">${escapeHtml(t.title)}</div><div class="a">${escapeHtml(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${icons.grip}</span></div>`,
+      (track, i) =>
+        `${!only && queueIndex + 1 + i === at ? `<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>` : ''}<div class="qi" data-qi="${queueIndex + 1 + i}" role="button" tabindex="0">${coverHtml(track, '', 'thumb')}<div class="qt"><div class="t">${escapeHtml(track.title)}</div><div class="a">${escapeHtml(track.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${icons.grip}</span></div>`,
     )
     .join('');
 }
@@ -659,14 +659,14 @@ function resume() {
 }
 function mediaSession() {
   if (!('mediaSession' in navigator)) return;
-  const t = currentTrack();
-  if (!t) return;
+  const track = currentTrack();
+  if (!track) return;
   bestEffort(() => {
     navigator.mediaSession.metadata = new MediaMetadata({
-      title: t.title,
-      artist: t.artist,
-      album: t.album || '',
-      artwork: t.cover ? [{ src: new URL(t.cover, location.href).href, sizes: '512x512' }] : [],
+      title: track.title,
+      artist: track.artist,
+      album: track.album || '',
+      artwork: track.cover ? [{ src: new URL(track.cover, location.href).href, sizes: '512x512' }] : [],
     });
     navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
     if (!IS_IOS) {

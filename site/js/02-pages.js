@@ -1,13 +1,13 @@
 /* Rows, cards and every page: Home, Library, albums, artists, playlists, search, Add. */
-function trackRow(t, i, grip) {
-  const on = currentTrack() && currentTrack().id === t.id;
-  return `<div class="row${on ? ' playing' : ''}${offlineFiles[t.id] ? ' dl' : ''}" data-id="${escapeHtml(t.id)}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${escapeHtml(t.title)}">${grip === true ? `<span class="grip" data-grip role="img" aria-label="Drag to move">${icons.grip}</span>` : ''}
- <div class="rn"><b>${i + 1}</b><span class="eq"><i></i><i></i><i></i></span><span class="pl">${icons.play}</span></div>${coverHtml(t, 'sm')}
- <div class="rt"><div class="t">${escapeHtml(t.title)}</div><div class="a">${escapeHtml(t.artist)}</div></div>
- <div class="ra">${escapeHtml(t.album && t.album !== t.title ? t.album : '')}</div>
- <button class="fav${favs.has(t.id) ? ' on' : ''}" data-fav="${escapeHtml(t.id)}" aria-label="Favourite">${icons.heart}</button>
- <div class="rd">${formatTime(t.duration)}</div>
- <button class="more" data-more="${escapeHtml(t.id)}" aria-label="More options for ${escapeHtml(t.title)}" aria-haspopup="menu">${icons.more}</button></div>`;
+function trackRow(track, i, grip) {
+  const on = currentTrack() && currentTrack().id === track.id;
+  return `<div class="row${on ? ' playing' : ''}${offlineFiles[track.id] ? ' dl' : ''}" data-id="${escapeHtml(track.id)}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${escapeHtml(track.title)}">${grip === true ? `<span class="grip" data-grip role="img" aria-label="Drag to move">${icons.grip}</span>` : ''}
+ <div class="rn"><b>${i + 1}</b><span class="eq"><i></i><i></i><i></i></span><span class="pl">${icons.play}</span></div>${coverHtml(track, 'sm')}
+ <div class="rt"><div class="t">${escapeHtml(track.title)}</div><div class="a">${escapeHtml(track.artist)}</div></div>
+ <div class="ra">${escapeHtml(track.album && track.album !== track.title ? track.album : '')}</div>
+ <button class="fav${favs.has(track.id) ? ' on' : ''}" data-fav="${escapeHtml(track.id)}" aria-label="Favourite">${icons.heart}</button>
+ <div class="rd">${formatTime(track.duration)}</div>
+ <button class="more" data-more="${escapeHtml(track.id)}" aria-label="More options for ${escapeHtml(track.title)}" aria-haspopup="menu">${icons.more}</button></div>`;
 }
 /* Long lists are drawn in parts: the first one with the page, the next ones as the end comes near. lazyLists holds the lists of the
    current page; the parts already drawn are drawn again at once when the page comes back, so that it keeps its height. */
@@ -69,8 +69,8 @@ function playlistCover(p, cls) {
     const cs = [
       ...new Set(
         playlistTracks(p)
-          .filter(t => t.cover)
-          .map(t => t.card || t.cover),
+          .filter(track => track.cover)
+          .map(track => track.card || track.cover),
       ),
     ];
     inner =
@@ -87,8 +87,8 @@ function playlistCover(p, cls) {
 }
 const playlistCard = p =>
   `<a class="card" href="#playlist/${encodeURIComponent(p.id)}">${playlistCover(p)}<div class="n">${escapeHtml(p.name)}</div><div class="s">${playlistTracks(p).length} song${playlistTracks(p).length === 1 ? '' : 's'}</div></a>`;
-const albumCard = a =>
-  `<a class="card" href="#album/${encodeURIComponent(a.key)}">${coverHtml(a.tracks[0], '', 'card')}<div class="n">${escapeHtml(a.name)}</div><div class="s">${escapeHtml(a.artist)}</div></a>`;
+const albumCard = album =>
+  `<a class="card" href="#album/${encodeURIComponent(album.key)}">${coverHtml(album.tracks[0], '', 'card')}<div class="n">${escapeHtml(album.name)}</div><div class="s">${escapeHtml(album.artist)}</div></a>`;
 const artistCard = (a, sub) =>
   `<a class="card round" href="#artist/${encodeURIComponent(a.name)}">${avatarHtml(a.name)}<div class="n" style="text-align:center">${escapeHtml(a.name)}</div><div class="s" style="text-align:center">${typeof sub === 'string' ? sub : a.tracks.length + ' song' + (a.tracks.length === 1 ? '' : 's')}</div></a>`;
 /* the artists this profile plays most, or the latest added ones until it has played something */
@@ -232,11 +232,11 @@ function recapView(arg) {
   return out + `</div>`;
 }
 let homeLists = {};
-const trackCard = (t, ctx, sub) =>
-  `<button type="button" class="card trk" data-playid="${escapeHtml(t.id)}" data-ctx="${ctx}" aria-label="Play ${escapeHtml(t.title)}">${coverHtml(t, '', 'card')}<div class="n">${escapeHtml(t.title)}</div><div class="s">${sub != null ? sub : escapeHtml(t.artist)}</div></button>`;
+const trackCard = (track, ctx, sub) =>
+  `<button type="button" class="card trk" data-playid="${escapeHtml(track.id)}" data-ctx="${ctx}" aria-label="Play ${escapeHtml(track.title)}">${coverHtml(track, '', 'card')}<div class="n">${escapeHtml(track.title)}</div><div class="s">${sub != null ? sub : escapeHtml(track.artist)}</div></button>`;
 
-const discoveryCard = (t, i) =>
-  `<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-label="Watch ${escapeHtml(t.title)} on YouTube">${coverHtml(t)}<span class="dpl">${icons.play}</span></button><div class="n">${escapeHtml(t.title)}</div><div class="s">${escapeHtml(t.artist)}</div><div class="s why">${escapeHtml(t.why || '')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${t.inlib ? 'disabled' : ''}>${t.inlib ? 'Already added' : icons.plus + 'Add'}</button></div>`;
+const discoveryCard = (track, i) =>
+  `<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-label="Watch ${escapeHtml(track.title)} on YouTube">${coverHtml(track)}<span class="dpl">${icons.play}</span></button><div class="n">${escapeHtml(track.title)}</div><div class="s">${escapeHtml(track.artist)}</div><div class="s why">${escapeHtml(track.why || '')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${track.inlib ? 'disabled' : ''}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div>`;
 let discoveries = null,
   discoveryTimer = 0;
 /* the board answers with what it has and may still be searching: ask again until it is done */
@@ -386,11 +386,11 @@ const PAGES = {
     return `<h1 class="vt">Favourites</h1><p class="sub">${tr.length} song${tr.length === 1 ? '' : 's'}</p>${playButtons()}${trackList(tr)}`;
   },
   album(k) {
-    const a = albumsOf(tracks).find(x => x.key === k);
-    if (!a) return `<h1 class="vt">Album not found</h1>`;
-    const d = a.tracks.reduce((s, t) => s + (t.duration || 0), 0);
-    return `<div class="dh alb">${coverHtml(a.tracks[0])}<div><h1>${escapeHtml(a.name)}</h1><p><a href="#artist/${encodeURIComponent(a.artist)}">${escapeHtml(a.artist)}</a></p><p class="alb-m">${a.tracks.length} song${a.tracks.length === 1 ? '' : 's'} · ${Math.round(d / 60)} min</p></div></div>
-  <div class="btns alb-b"><button class="btn white" data-playall>${icons.play}Play</button><button class="btn" data-shufall>${icons.shuf}Shuffle</button>${offlineButton('album:' + a.key)}</div><div class="alb-l">${trackList(a.tracks)}</div>`;
+    const album = albumsOf(tracks).find(x => x.key === k);
+    if (!album) return `<h1 class="vt">Album not found</h1>`;
+    const d = album.tracks.reduce((s, track) => s + (track.duration || 0), 0);
+    return `<div class="dh alb">${coverHtml(album.tracks[0])}<div><h1>${escapeHtml(album.name)}</h1><p><a href="#artist/${encodeURIComponent(album.artist)}">${escapeHtml(album.artist)}</a></p><p class="alb-m">${album.tracks.length} song${album.tracks.length === 1 ? '' : 's'} · ${Math.round(d / 60)} min</p></div></div>
+  <div class="btns alb-b"><button class="btn white" data-playall>${icons.play}Play</button><button class="btn" data-shufall>${icons.shuf}Shuffle</button>${offlineButton('album:' + album.key)}</div><div class="alb-l">${trackList(album.tracks)}</div>`;
   },
   artist(n) {
     const a = artistsOf(tracks).find(x => x.name === n);
@@ -401,14 +401,14 @@ const PAGES = {
   search(q) {
     const n = foldText(q);
     if (!n) return searchHome();
-    const tr = tracks.filter(t => foldText(t.title + ' ' + t.artist + ' ' + t.album).includes(n));
+    const tr = tracks.filter(track => foldText(track.title + ' ' + track.artist + ' ' + track.album).includes(n));
     const ars = artistsOf(tracks).filter(a => foldText(a.name).includes(n));
     const als = albumsOf(tracks).filter(
       a =>
         foldText((a.name || '') + ' ' + (a.artist || '')).includes(n) &&
         (a.tracks.length > 1 || a.name !== a.tracks[0].title),
     );
-    const pls = playlists.filter(p => foldText(p.name).includes(n));
+    const pls = playlists.filter(playlist => foldText(playlist.name).includes(n));
     const tot = tr.length + ars.length + als.length + pls.length;
     const sh = (t, a, f) =>
       a.length ? `<h2 class="sec">${t}</h2><div class="shelf">${a.slice(0, 12).map(f).join('')}</div>` : '';
@@ -430,7 +430,7 @@ const PAGES = {
     if (!p)
       return `<h1 class="vt">Playlist not found</h1><p class="sub"><a href="#playlists" style="color:var(--accent)">See my playlists</a></p>`;
     const tr = playlistTracks(p),
-      d = tr.reduce((s, t) => s + (t.duration || 0), 0);
+      d = tr.reduce((s, track) => s + (track.duration || 0), 0);
     return `<div class="dh">${playlistCover(p)}<div><h1>${escapeHtml(p.name)}</h1><p>${tr.length} song${tr.length === 1 ? '' : 's'}${tr.length ? ', ' + Math.max(1, Math.round(d / 60)) + ' min' : ''}</p><div class="acts"><button class="btn" data-editpl="${escapeHtml(p.id)}">${icons.edit}Edit</button><button class="btn outred" data-delpl="${escapeHtml(p.id)}">${icons.trash}Delete playlist</button>${tr.length ? offlineButton('playlist:' + p.id) : ''}</div></div></div>
   ${tr.length ? playButtons() + trackList(tr, p.id) : `<p class="sub" style="margin-top:18px">This playlist is empty. Open the <b>···</b> menu on a song and choose “Add to a playlist”.</p>`}`;
   },
@@ -678,8 +678,8 @@ function initSuggestions() {
     const n = ++suggestRequest;
     suggestTimer = setTimeout(async () => {
       try {
-        const d = await api('suggest?q=' + encodeURIComponent(v));
-        if (n === suggestRequest && document.activeElement === q) showSuggestions(d.suggestions || []);
+        const answer = await api('suggest?q=' + encodeURIComponent(v));
+        if (n === suggestRequest && document.activeElement === q) showSuggestions(answer.suggestions || []);
       } catch {
         // no suggestions while typing: the search itself still works
       }
@@ -722,14 +722,14 @@ async function searchYoutube() {
   const r = $('#yres');
   r.innerHTML = '<div style="margin-top:14px">' + skeleton('rows') + '</div>';
   try {
-    const d = await api('search?q=' + encodeURIComponent(q));
-    r.results = d.results;
+    const answer = await api('search?q=' + encodeURIComponent(q));
+    r.results = answer.results;
     const ok = boardStatus && boardStatus.sources.youtube.enabled;
-    r.innerHTML = d.results.length
-      ? d.results
+    r.innerHTML = answer.results.length
+      ? answer.results
           .map(
-            (t, i) =>
-              `<div class="sr">${coverHtml(t, 'sm')}<div class="m"><div><b>${escapeHtml(t.title)}</b></div><div class="note" style="margin:0">${escapeHtml(t.artist)} · ${formatTime(t.duration)}</div></div><div style="display:flex;gap:6px"><a class="btn" href="${escapeHtml(t.url)}" target="_blank" rel="noopener" aria-label="Open on YouTube">${icons.next}</a><button class="btn pri" data-addy="${i}" ${ok && !t.inlib ? '' : 'disabled'}>${t.inlib ? 'Already added' : icons.plus + 'Add'}</button></div></div>`,
+            (track, i) =>
+              `<div class="sr">${coverHtml(track, 'sm')}<div class="m"><div><b>${escapeHtml(track.title)}</b></div><div class="note" style="margin:0">${escapeHtml(track.artist)} · ${formatTime(track.duration)}</div></div><div style="display:flex;gap:6px"><a class="btn" href="${escapeHtml(track.url)}" target="_blank" rel="noopener" aria-label="Open on YouTube">${icons.next}</a><button class="btn pri" data-addy="${i}" ${ok && !track.inlib ? '' : 'disabled'}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div></div>`,
           )
           .join('')
       : '<p class="note" style="margin-top:12px">No videos found. Try another word, or a genre (“chill”, “piano”).</p>';
@@ -754,14 +754,14 @@ async function pollJobs() {
   clearTimeout(jobTimer);
   if (!$('#jobs')) return;
   try {
-    const d = await api('jobs');
-    renderJobs(d.jobs);
-    const done = d.jobs.filter(j => j.status === 'done').length;
+    const answer = await api('jobs');
+    renderJobs(answer.jobs);
+    const done = answer.jobs.filter(j => j.status === 'done').length;
     if (done !== lastDone) {
       lastDone = done;
       await loadLibrary();
     }
-    if (d.jobs.some(j => j.status === 'running' || j.status === 'queued')) jobTimer = setTimeout(pollJobs, 1500);
+    if (answer.jobs.some(j => j.status === 'running' || j.status === 'queued')) jobTimer = setTimeout(pollJobs, 1500);
     try {
       boardStatus = await api('status');
       const f = $('#free');

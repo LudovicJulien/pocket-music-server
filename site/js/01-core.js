@@ -246,14 +246,14 @@ const coverImg = src =>
    Until the image arrives, the square shows the cover's average colour. A full-size cover not loaded yet is laid
    over its card when that one is already known, so a page opened from a card never shows an empty square. */
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
-function coverHtml(t, cls, fit) {
-  const h = hueOf((t.title || '') + (t.artist || ''));
-  const bg = COLOR_RE.test(t.color || '')
-    ? t.color
+function coverHtml(track, cls, fit) {
+  const h = hueOf((track.title || '') + (track.artist || ''));
+  const bg = COLOR_RE.test(track.color || '')
+    ? track.color
     : `linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h + 55) % 360} 70% 36%))`;
   fit = fit || (cls === 'sm' ? 'thumb' : '');
-  const src = fit === 'thumb' && t.thumb ? t.thumb : fit === 'card' && t.card ? t.card : t.cover;
-  const under = !fit && t.card && keptCovers.has(t.card) && !keptCovers.has(src) ? coverImg(t.card) : '';
+  const src = fit === 'thumb' && track.thumb ? track.thumb : fit === 'card' && track.card ? track.card : track.cover;
+  const under = !fit && track.card && keptCovers.has(track.card) && !keptCovers.has(src) ? coverImg(track.card) : '';
   return `<div class="cv ${cls || ''}" style="background:${bg}">${src ? under + coverImg(src) : `<span>${icons.note}</span>`}</div>`;
 }
 function toast(m, tap) {
@@ -279,38 +279,38 @@ function avatarHtml(name, cls) {
   const bg = `linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h + 55) % 360} 70% 36%))`;
   return `<div class="cv av ${cls || ''}" style="background:${bg}"><b>${escapeHtml(ini)}</b>${im ? coverImg(im) : ''}</div>`;
 }
-const albumKey = t => (t.artist || '') + '\u0001' + (t.album || t.title);
+const albumKey = track => (track.artist || '') + '\u0001' + (track.album || track.title);
 function albumsOf(tr) {
   const m = new Map();
-  tr.forEach(t => {
-    const k = albumKey(t);
-    if (!m.has(k)) m.set(k, { key: k, name: t.album || t.title, artist: t.artist, tracks: [] });
-    m.get(k).tracks.push(t);
+  tr.forEach(track => {
+    const k = albumKey(track);
+    if (!m.has(k)) m.set(k, { key: k, name: track.album || track.title, artist: track.artist, tracks: [] });
+    m.get(k).tracks.push(track);
   });
   return [...m.values()];
 }
 function artistsOf(tr) {
   const m = new Map();
-  tr.forEach(t => {
-    const k = t.artist || 'Unknown artist';
+  tr.forEach(track => {
+    const k = track.artist || 'Unknown artist';
     if (!m.has(k)) m.set(k, { name: k, tracks: [] });
-    m.get(k).tracks.push(t);
+    m.get(k).tracks.push(track);
   });
   return [...m.values()];
 }
 const tintCache = new Map();
-function tintFor(t) {
-  const h = hueOf((t.title || '') + (t.artist || '')),
+function tintFor(track) {
+  const h = hueOf((track.title || '') + (track.artist || '')),
     fb = `hsl(${h} 62% 40%)`;
-  if (tintCache.has(t.id)) return Promise.resolve(tintCache.get(t.id));
+  if (tintCache.has(track.id)) return Promise.resolve(tintCache.get(track.id));
   /* measured by the board when it made the thumbnails */
-  if (COLOR_RE.test(t.color || '')) {
-    const n = parseInt(t.color.slice(1), 16),
+  if (COLOR_RE.test(track.color || '')) {
+    const n = parseInt(track.color.slice(1), 16),
       col = `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v * 0.8)).join(',')})`;
-    tintCache.set(t.id, col);
+    tintCache.set(track.id, col);
     return Promise.resolve(col);
   }
-  if (!t.cover) return Promise.resolve(fb);
+  if (!track.cover) return Promise.resolve(fb);
   return new Promise(res => {
     const im = new Image();
     im.onload = () => {
@@ -331,24 +331,24 @@ function tintFor(t) {
           n++;
         }
         const col = `rgb(${Math.round((r / n) * 0.8)},${Math.round((g / n) * 0.8)},${Math.round((b / n) * 0.8)})`;
-        tintCache.set(t.id, col);
+        tintCache.set(track.id, col);
         res(col);
       } catch (e) {
         res(fb);
       }
     };
     im.onerror = () => res(fb);
-    im.src = t.cover;
+    im.src = track.cover;
   });
 }
 
 let libraryJson = '';
 function setLibrary(d) {
-  tracks = (d.tracks || []).filter(t => t && t.id && t.file);
+  tracks = (d.tracks || []).filter(track => track && track.id && track.file);
   artistImg = d.artists || {};
-  playlists = Array.isArray(d.playlists) ? d.playlists.filter(p => p && p.id) : [];
+  playlists = Array.isArray(d.playlists) ? d.playlists.filter(playlist => playlist && playlist.id) : [];
   byId = new Map(tracks.map(t => [t.id, t]));
-  const total = tracks.reduce((a, t) => a + (t.duration || 0), 0);
+  const total = tracks.reduce((a, track) => a + (track.duration || 0), 0);
   $('#foot').textContent = tracks.length
     ? `${tracks.length} song${tracks.length === 1 ? '' : 's'} · ${Math.round(total / 60)} min`
     : '';
@@ -360,12 +360,12 @@ async function loadLibrary() {
     const r = await fetch('library.json', { cache: 'no-cache' });
     setBoardDown(!r.ok || r.headers.get('X-BM-Cache') === '1');
     if (!r.ok) return false;
-    const d = await r.json(),
-      raw = JSON.stringify(d);
+    const body = await r.json(),
+      raw = JSON.stringify(body);
     if (raw === libraryJson) return false;
-    setLibrary(d);
+    setLibrary(body);
     libraryJson = raw;
-    store.set('bm_lib', d);
+    store.set('bm_lib', body);
     syncOffline();
     return true;
   } catch (e) {

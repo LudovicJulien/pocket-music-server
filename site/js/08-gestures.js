@@ -81,7 +81,7 @@ function editHistory(remove) {
   saveListening();
   rerender();
 }
-const findPlaylist = id => playlists.find(p => p.id === id);
+const findPlaylist = id => playlists.find(playlist => playlist.id === id);
 /* What a tap does, by the attribute of the element tapped or of one of its parents. The first match wins, so the
    buttons inside a row come before the row itself. */
 const TAP_ACTIONS = [

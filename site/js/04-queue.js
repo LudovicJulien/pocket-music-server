@@ -8,8 +8,8 @@ let endless = store.get('endless', true);
 const autoIds = new Set(),
   AUTO_MIN = 5,
   AUTO_FILL = 10;
-const artistKeys = t =>
-  String(t.artist || '')
+const artistKeys = track =>
+  String(track.artist || '')
     .toLowerCase()
     .split(/\s*(?:,|&|\/|;|\bfeat\b\.?|\bft\b\.?|\bx\b)\s*/)
     .filter(Boolean);
@@ -251,13 +251,13 @@ function addListen(dt) {
   y.d[k] = (y.d[k] || 0) + dt;
   listeningDirty = true;
 }
-function bumpPlay(t) {
-  const id = t.id,
+function bumpPlay(track) {
+  const id = track.id,
     p = playCounts[id] || (playCounts[id] = { n: 0, last: 0 });
   p.n++;
   p.last = Date.now();
   const y = thisYear(),
-    a = t.artist || 'Unknown artist';
+    a = track.artist || 'Unknown artist';
   y.n++;
   y.t[id] = (y.t[id] || 0) + 1;
   y.ar[a] = (y.ar[a] || 0) + 1;
@@ -309,8 +309,8 @@ function restorePosition(force) {
   }
   cancelCrossfade();
   const cid = r.q[r.i],
-    t = byId.get(cid);
-  if (!t) return;
+    track = byId.get(cid);
+  if (!track) return;
   queue = r.q.map(id => byId.get(id)).filter(Boolean);
   queueIndex = queue.findIndex(x => x.id === cid);
   if (queueIndex < 0) return;
@@ -326,7 +326,7 @@ function restorePosition(force) {
   shuffle = !!r.sh;
   repeat = (r.rp | 0) % 3;
   restoring = true;
-  audio.src = fileOf(t);
+  audio.src = fileOf(track);
   restoreAction = () => {
     restoring = false;
     restoreAction = null;
@@ -334,7 +334,7 @@ function restorePosition(force) {
   };
   audio.addEventListener('loadedmetadata', restoreAction, { once: true });
   /* show the position before the audio has loaded */
-  const d = t.duration || 0,
+  const d = track.duration || 0,
     pp = d ? Math.min(1000, ((r.t || 0) / d) * 1000) : 0;
   [
     ['#seek', '#tc', '#td'],

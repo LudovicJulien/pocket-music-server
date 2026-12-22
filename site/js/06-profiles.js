@@ -227,29 +227,29 @@ function keepPicked(t) {
   if (i > 0 && autoIds.has(t.id)) queue.splice(i, 1);
   if (currentTrack().id !== t.id) autoIds.delete(t.id);
 }
-function playNext(t) {
+function playNext(track) {
   if (!currentTrack()) {
-    playList([t], t.id);
-    return toast('Playing: ' + t.title);
+    playList([track], track.id);
+    return toast('Playing: ' + track.title);
   }
-  keepPicked(t);
+  keepPicked(track);
   const c = currentTrack(),
     bi = listOrder.indexOf(c);
-  queue.splice(queueIndex + 1, 0, t);
-  listOrder.splice(bi >= 0 ? bi + 1 : listOrder.length, 0, t);
+  queue.splice(queueIndex + 1, 0, track);
+  listOrder.splice(bi >= 0 ? bi + 1 : listOrder.length, 0, track);
   renderQueue();
-  toast('Playing next: ' + t.title);
+  toast('Playing next: ' + track.title);
 }
-function playLast(t) {
+function playLast(track) {
   if (!currentTrack()) {
-    playList([t], t.id);
-    return toast('Playing: ' + t.title);
+    playList([track], track.id);
+    return toast('Playing: ' + track.title);
   }
-  keepPicked(t);
-  queue.splice(autoAt(), 0, t);
-  listOrder.push(t);
+  keepPicked(track);
+  queue.splice(autoAt(), 0, track);
+  listOrder.push(track);
   renderQueue();
-  toast('Added to the end of the queue: ' + t.title);
+  toast('Added to the end of the queue: ' + track.title);
 }
 function removeFromQueue(id) {
   cancelCrossfade();
