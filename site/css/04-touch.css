@@ -1,92 +1,432 @@
 /* Behaving like an app on a phone: gestures, iPhone fixes and page transitions. */
 /* iPhone: no zoom on input focus or double tap */
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-a,button,input,.row,.card{touch-action:manipulation}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+a,
+button,
+input,
+.row,
+.card {
+  touch-action: manipulation;
+}
 /* behave like an app, not a page: no text selection, link previews, grey tap flash or page bounce */
-html{-webkit-tap-highlight-color:transparent}
-html,body{height:var(--full,100%);overflow:hidden;overscroll-behavior:none}
-body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-input,textarea{-webkit-user-select:text;user-select:text}
-a,img{-webkit-user-drag:none}
-main{overscroll-behavior:contain;overflow-x:hidden}
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  height: var(--full, 100%);
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+a,
+img {
+  -webkit-user-drag: none;
+}
+main {
+  overscroll-behavior: contain;
+  overflow-x: hidden;
+}
 /* swipe a track: right to play it next, left for favourites */
-.list{position:relative}
-.row{touch-action:pan-y}
-.row.swp{transition:none!important;background:none!important}
-.swb{position:absolute;border-radius:8px;overflow:hidden;display:flex;align-items:center;gap:7px;padding:0 13px;color:#fff;font-size:13.5px;font-weight:600;white-space:nowrap;background:#48484a;transition:background-color .15s;pointer-events:none}
-.swb svg{font-size:21px;flex:none;transition:transform .22s cubic-bezier(.34,1.56,.64,1)}
-.swb.l{justify-content:flex-end}
-.swb.go svg{transform:scale(1.25)}.swb.r.go{background:#0a84ff}.swb.l.go{background:#ff0f33}
-.swb.end{transition:width .26s cubic-bezier(.32,.72,0,1),opacity .26s;width:0!important;opacity:0;padding:0}
+.list {
+  position: relative;
+}
+.row {
+  touch-action: pan-y;
+}
+.row.swp {
+  transition: none !important;
+  background: none !important;
+}
+.swb {
+  position: absolute;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #48484a;
+  transition: background-color 0.15s;
+  pointer-events: none;
+}
+.swb svg {
+  font-size: 21px;
+  flex: none;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.swb.l {
+  justify-content: flex-end;
+}
+.swb.go svg {
+  transform: scale(1.25);
+}
+.swb.r.go {
+  background: #0a84ff;
+}
+.swb.l.go {
+  background: #ff0f33;
+}
+.swb.end {
+  transition:
+    width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.26s;
+  width: 0 !important;
+  opacity: 0;
+  padding: 0;
+}
 /* the page runs under the iPhone's clock and battery: a shade with no edge keeps them readable, zero height elsewhere */
-.app::after{content:'';position:fixed;top:0;left:0;right:0;height:calc(var(--sat)*1.25);z-index:15;pointer-events:none;background:linear-gradient(rgba(0,0,0,.8),rgba(0,0,0,.55) 45%,rgba(0,0,0,.2) 78%,transparent)}
+.app::after {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--sat) * 1.25);
+  z-index: 15;
+  pointer-events: none;
+  background: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0.55) 45%, rgba(0, 0, 0, 0.2) 78%, transparent);
+}
 /* installed, iOS lays the page out one status bar short of the screen: --gap and --full come from fitScreen() */
-.app{height:var(--full,100dvh)}
+.app {
+  height: var(--full, 100dvh);
+}
 /* time bar: the whole strip is draggable, see scrub() */
-.prog{touch-action:none;cursor:pointer}
-.prog input[type=range]{pointer-events:none}
-.np-ctl .prog{padding:16px 0 0;margin:-8px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:4px 0;color:rgba(255,255,255,.55);font-size:12px}.np-ctl .prog input{grid-area:1/1/2/3;width:100%;margin:0}.np-ctl .prog span{width:auto}.np-ctl .prog span:first-child{text-align:left}.np-ctl .prog span:last-child{text-align:right}
-.np-ctl .prog input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:5px;transition:height .18s}
-.np-ctl .prog.scrub input[type=range]::-webkit-slider-runnable-track{height:12px}
-.prog.scrub{color:#fff}
-.inst{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px 6px 12px 14px;margin-bottom:16px}
-.inst div{flex:1;min-width:0;color:var(--dim);font-size:14px}.inst b{display:block;color:var(--text);font-size:15px}
-.inst>svg{font-size:26px;color:var(--accent);flex:none}
-@media (pointer:coarse){input:not([type=range]):not([type=checkbox]),select,textarea{font-size:16px!important}.more{opacity:1}}
-@media (max-width:760px){
- .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}
- .grid .card .n{font-size:13.5px;margin-top:7px}.grid .card .s{font-size:12.5px}
- .mback{display:inline-flex;align-items:center;gap:2px;margin:0 0 10px -6px;padding:4px 6px;color:var(--accent);font-size:16px;background:none;border:0}
- .mback svg{font-size:22px}
- .menuw:not(.ctx) .menu{left:0!important;right:0!important;top:auto!important;bottom:calc(0px - var(--gap));width:auto;border-radius:18px 18px 0 0;padding:10px 10px calc(16px + env(safe-area-inset-bottom));animation:sheet .36s cubic-bezier(.32,.72,0,1)}
- .menu .mh{display:flex}.menu button{padding:13px 10px;font-size:16px}
- .menu-bg{background:rgba(0,0,0,.5)}
- .mdl{place-items:end center;padding:0}
- .mdl-box{width:100%;border-radius:18px 18px 0 0;max-height:min(92dvh,calc(100dvh - var(--sat) - 12px));padding:20px 18px calc(20px + env(safe-area-inset-bottom));animation:sheet .36s cubic-bezier(.32,.72,0,1)}
- .mdl-box.danger{border-width:2px 0 0}
- .plimg{flex-direction:column}.pprev{width:120px}
+.prog {
+  touch-action: none;
+  cursor: pointer;
 }
-@keyframes sheet{from{transform:translateY(100%)}}
-@keyframes fade{from{opacity:0}}
-@media (max-width:760px){
- .menu-bg,.mdl-bg{animation:fade .25s;transition:opacity .22s}
- .menu::before,.mdl-box::before{content:'';display:block;width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,.24);margin:-2px auto 10px}
- .menu,.mdl-box{transition:transform .24s cubic-bezier(.32,.72,0,1)}
- .menu.pull,.mdl-box.pull{transition:none}
- .out{pointer-events:none}.out .menu,.out .mdl-box{transform:translateY(100%)!important}.out .menu-bg,.out .mdl-bg{opacity:0}
+.prog input[type='range'] {
+  pointer-events: none;
+}
+.np-ctl .prog {
+  padding: 16px 0 0;
+  margin: -8px 0 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+.np-ctl .prog input {
+  grid-area: 1/1/2/3;
+  width: 100%;
+  margin: 0;
+}
+.np-ctl .prog span {
+  width: auto;
+}
+.np-ctl .prog span:first-child {
+  text-align: left;
+}
+.np-ctl .prog span:last-child {
+  text-align: right;
+}
+.np-ctl .prog input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 5px;
+  transition: height 0.18s;
+}
+.np-ctl .prog.scrub input[type='range']::-webkit-slider-runnable-track {
+  height: 12px;
+}
+.prog.scrub {
+  color: #fff;
+}
+.inst {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 6px 12px 14px;
+  margin-bottom: 16px;
+}
+.inst div {
+  flex: 1;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+.inst b {
+  display: block;
+  color: var(--text);
+  font-size: 15px;
+}
+.inst > svg {
+  font-size: 26px;
+  color: var(--accent);
+  flex: none;
+}
+@media (pointer: coarse) {
+  input:not([type='range']):not([type='checkbox']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  .more {
+    opacity: 1;
+  }
+}
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 14px;
+  }
+  .grid .card .n {
+    font-size: 13.5px;
+    margin-top: 7px;
+  }
+  .grid .card .s {
+    font-size: 12.5px;
+  }
+  .mback {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0 0 10px -6px;
+    padding: 4px 6px;
+    color: var(--accent);
+    font-size: 16px;
+    background: none;
+    border: 0;
+  }
+  .mback svg {
+    font-size: 22px;
+  }
+  .menuw:not(.ctx) .menu {
+    left: 0 !important;
+    right: 0 !important;
+    top: auto !important;
+    bottom: calc(0px - var(--gap));
+    width: auto;
+    border-radius: 18px 18px 0 0;
+    padding: 10px 10px calc(16px + env(safe-area-inset-bottom));
+    animation: sheet 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .menu .mh {
+    display: flex;
+  }
+  .menu button {
+    padding: 13px 10px;
+    font-size: 16px;
+  }
+  .menu-bg {
+    background: rgba(0, 0, 0, 0.5);
+  }
+  .mdl {
+    place-items: end center;
+    padding: 0;
+  }
+  .mdl-box {
+    width: 100%;
+    border-radius: 18px 18px 0 0;
+    max-height: min(92dvh, calc(100dvh - var(--sat) - 12px));
+    padding: 20px 18px calc(20px + env(safe-area-inset-bottom));
+    animation: sheet 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .mdl-box.danger {
+    border-width: 2px 0 0;
+  }
+  .plimg {
+    flex-direction: column;
+  }
+  .pprev {
+    width: 120px;
+  }
+}
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  .menu-bg,
+  .mdl-bg {
+    animation: fade 0.25s;
+    transition: opacity 0.22s;
+  }
+  .menu::before,
+  .mdl-box::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.24);
+    margin: -2px auto 10px;
+  }
+  .menu,
+  .mdl-box {
+    transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .menu.pull,
+  .mdl-box.pull {
+    transition: none;
+  }
+  .out {
+    pointer-events: none;
+  }
+  .out .menu,
+  .out .mdl-box {
+    transform: translateY(100%) !important;
+  }
+  .out .menu-bg,
+  .out .mdl-bg {
+    opacity: 0;
+  }
 }
 
-
-.app{background:var(--bg)}
-#ncv.swipe{transition:none!important}
-#ncv.snap{transition:transform .32s cubic-bezier(.32,.72,0,1),opacity .32s!important}
+.app {
+  background: var(--bg);
+}
+#ncv.swipe {
+  transition: none !important;
+}
+#ncv.snap {
+  transition:
+    transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.32s !important;
+}
 /* View Transitions: Safari 18+, Chrome Android */
-::view-transition-group(hero){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
-::view-transition-old(root),::view-transition-new(root){animation-duration:.26s}
+::view-transition-group(hero) {
+  animation-duration: 0.46s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.26s;
+}
 /* A page opened or closed with a tap fades through dark: the old one is gone before the new one comes, so their
    texts never show over each other, while the cover flies and the dock stays. Swipes keep the cross-fade, which
    starts from the page behind already in view. */
-html.vt-tap::view-transition-old(root){animation:vtout .14s cubic-bezier(.4,0,1,1) both}
-html.vt-tap::view-transition-new(root){animation:vtin .3s cubic-bezier(0,0,.2,1) .14s both}
-@keyframes vtout{to{opacity:0}}
-@keyframes vtin{from{opacity:0;transform:translateY(8px)}}
+html.vt-tap::view-transition-old(root) {
+  animation: vtout 0.14s cubic-bezier(0.4, 0, 1, 1) both;
+}
+html.vt-tap::view-transition-new(root) {
+  animation: vtin 0.3s cubic-bezier(0, 0, 0.2, 1) 0.14s both;
+}
+@keyframes vtout {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes vtin {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 /* a card of a tilted shelf takes its tilt back once the cover has landed on it, flat */
-.shelf.cf>.card.tilting{transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .35s}
-::view-transition-old(hero),::view-transition-new(hero){height:100%;object-fit:cover}
+.shelf.cf > .card.tilting {
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.35s;
+}
+::view-transition-old(hero),
+::view-transition-new(hero) {
+  height: 100%;
+  object-fit: cover;
+}
 /* a page swiped away shrinks into the card it was opened from, while its cover lands on the card's (see route()) */
-::view-transition-group(page){animation:none}
-::view-transition-old(page){transform-origin:0 0;animation:pgzoom .46s cubic-bezier(.32,.72,0,1) both}
+::view-transition-group(page) {
+  animation: none;
+}
+::view-transition-old(page) {
+  transform-origin: 0 0;
+  animation: pgzoom 0.46s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
 /* The dock and the player stay above the pages as they move, each as its own layer. Safari leaves the blur behind the glass out of
    the pictures it animates, so during a page change the glass gets a solid tint that looks like the blurred one. */
-@media (pointer:coarse){#tabbar{view-transition-name:dock}#player{view-transition-name:mini}}
-::view-transition-group(dock),::view-transition-group(mini){animation-duration:.46s;animation-timing-function:cubic-bezier(.32,.72,0,1)}
-@supports (-webkit-touch-callout:none){html.vt .glass,html.vt .player{background-color:rgba(26,26,28,.94)}}
-@keyframes pgzoom{55%{opacity:.12}to{transform:translate(var(--zx),var(--zy)) scale(var(--zk));opacity:0}}
-body.zooming #pgbg{opacity:0;transition:opacity .25s}
+@media (pointer: coarse) {
+  #tabbar {
+    view-transition-name: dock;
+  }
+  #player {
+    view-transition-name: mini;
+  }
+}
+::view-transition-group(dock),
+::view-transition-group(mini) {
+  animation-duration: 0.46s;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+@supports (-webkit-touch-callout: none) {
+  html.vt .glass,
+  html.vt .player {
+    background-color: rgba(26, 26, 28, 0.94);
+  }
+}
+@keyframes pgzoom {
+  55% {
+    opacity: 0.12;
+  }
+  to {
+    transform: translate(var(--zx), var(--zy)) scale(var(--zk));
+    opacity: 0;
+  }
+}
+body.zooming #pgbg {
+  opacity: 0;
+  transition: opacity 0.25s;
+}
 /* the page behind, a copy kept from when it was left: still, dimmed, its card waiting for the cover */
-.under{position:absolute;z-index:0;overflow:hidden;background:var(--bg);pointer-events:none}
-.under>main{height:100%}
-.under::after{content:'';position:absolute;inset:0;background:#000;opacity:var(--dim,.4)}
-.under.go{transition:transform .3s cubic-bezier(.32,.72,0,1)}.under.go::after{transition:opacity .3s;transition-duration:inherit}
-.under *{animation:none!important;transition:none!important}
-.under .cv img{opacity:1}.under .cv::before{display:none!important}.under .ugone .cv{visibility:hidden}
+.under {
+  position: absolute;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--bg);
+  pointer-events: none;
+}
+.under > main {
+  height: 100%;
+}
+.under::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: var(--dim, 0.4);
+}
+.under.go {
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.under.go::after {
+  transition: opacity 0.3s;
+  transition-duration: inherit;
+}
+.under * {
+  animation: none !important;
+  transition: none !important;
+}
+.under .cv img {
+  opacity: 1;
+}
+.under .cv::before {
+  display: none !important;
+}
+.under .ugone .cv {
+  visibility: hidden;
+}

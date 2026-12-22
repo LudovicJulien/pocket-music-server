@@ -11,6 +11,8 @@ while read -r _ sha _ _; do
   git -C "$root" archive "$sha" | tar -x -C "$tmp"
   # a commit from before check.sh existed is checked with today's
   [ -f "$tmp/check.sh" ] || cp "$root/check.sh" "$root/requirements-dev.txt" "$tmp/"
+  # Prettier and ESLint, installed by npm ci, are not in the commit
+  [ ! -d "$root/node_modules" ] || ln -s "$root/node_modules" "$tmp/node_modules"
   echo "Checking $(git -C "$root" log -1 --format='%h %s' "$sha") before pushing…"
   if ! sh "$tmp/check.sh"; then
     rm -rf "$tmp"

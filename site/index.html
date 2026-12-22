@@ -1,90 +1,212 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#000000">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="BeagleMusic">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
-<!-- iPhone launch screens, read when the app is added to the home screen -->
-<link rel="apple-touch-startup-image" media="(device-width:320px) and (device-height:568px) and (-webkit-device-pixel-ratio:2)" href="splash/640x1136.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2)" href="splash/750x1334.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:736px) and (-webkit-device-pixel-ratio:3)" href="splash/1242x2208.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3)" href="splash/1125x2436.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2)" href="splash/828x1792.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3)" href="splash/1242x2688.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3)" href="splash/1170x2532.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3)" href="splash/1179x2556.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3)" href="splash/1206x2622.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3)" href="splash/1260x2736.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3)" href="splash/1284x2778.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3)" href="splash/1290x2796.png?v=3">
-<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3)" href="splash/1320x2868.png?v=3">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fa2d48'/%3E%3Cpath d='M12 22V10l10-2v11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='22' r='2.6' fill='white'/%3E%3Ccircle cx='20' cy='19' r='2.6' fill='white'/%3E%3C/svg%3E">
-<title>BeagleMusic</title>
-<link rel="stylesheet" href="app.css">
-</head>
-<body>
-<div class="app">
-  <i id="pgbg" aria-hidden="true"></i>
-  <aside class="sidebar">
-    <div class="brand"><i id="logo"></i>BeagleMusic</div>
-    <label class="search" for="q"><span id="ic-search"></span><input id="q" type="search" placeholder="Search" autocomplete="off"></label>
-    <nav class="nav" id="nav"></nav>
-    <div class="side-foot"><button type="button" class="me" id="me" aria-haspopup="menu" aria-label="Profile"><span class="wav sm" id="me-av"></span><span id="me-name"></span></button><div id="foot"></div></div>
-  </aside>
-  <main id="main">
-    <div id="vback"></div>
-    <div id="vhead"></div>
-    <div class="msearch"><span id="ic-search2"></span><input id="q2" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><button type="button" class="me2" id="me2" aria-haspopup="menu" aria-label="Profile"><span class="wav sm" id="me2-av"></span></button></div>
-    <div id="view"></div>
-  </main>
-</div>
-
-<footer class="player" id="player" aria-label="Player">
-  <div class="pl-info" id="open-np" role="button" tabindex="0" aria-label="Open Now Playing">
-    <div id="pcv"></div><div class="txt"><div class="t mq" id="pt">Nothing playing</div><div class="a mq lnk" id="pa" role="button" tabindex="0" aria-haspopup="menu">&nbsp;</div></div>
-  </div>
-  <div class="ctl">
-    <div class="b">
-      <button class="ib hide-m" id="shuf" aria-label="Shuffle"></button>
-      <button class="ib" id="prev" aria-label="Previous"></button>
-      <button class="ib big" id="play" aria-label="Play"></button>
-      <button class="ib" id="next" aria-label="Next"></button>
-      <button class="ib hide-m" id="rep" aria-label="Repeat"></button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="BeagleMusic" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3" />
+    <!-- iPhone launch screens, read when the app is added to the home screen -->
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:320px) and (device-height:568px) and (-webkit-device-pixel-ratio:2)"
+      href="splash/640x1136.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2)"
+      href="splash/750x1334.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:414px) and (device-height:736px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1242x2208.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1125x2436.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2)"
+      href="splash/828x1792.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1242x2688.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1170x2532.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1179x2556.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1206x2622.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1260x2736.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1284x2778.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1290x2796.png?v=3"
+    />
+    <link
+      rel="apple-touch-startup-image"
+      media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3)"
+      href="splash/1320x2868.png?v=3"
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fa2d48'/%3E%3Cpath d='M12 22V10l10-2v11' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='10' cy='22' r='2.6' fill='white'/%3E%3Ccircle cx='20' cy='19' r='2.6' fill='white'/%3E%3C/svg%3E"
+    />
+    <title>BeagleMusic</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="app">
+      <i id="pgbg" aria-hidden="true"></i>
+      <aside class="sidebar">
+        <div class="brand"><i id="logo"></i>BeagleMusic</div>
+        <label class="search" for="q"
+          ><span id="ic-search"></span><input id="q" type="search" placeholder="Search" autocomplete="off"
+        /></label>
+        <nav class="nav" id="nav"></nav>
+        <div class="side-foot">
+          <button type="button" class="me" id="me" aria-haspopup="menu" aria-label="Profile">
+            <span class="wav sm" id="me-av"></span><span id="me-name"></span>
+          </button>
+          <div id="foot"></div>
+        </div>
+      </aside>
+      <main id="main">
+        <div id="vback"></div>
+        <div id="vhead"></div>
+        <div class="msearch">
+          <span id="ic-search2"></span
+          ><input id="q2" type="search" placeholder="Search" aria-label="Search" autocomplete="off" /><button
+            type="button"
+            class="me2"
+            id="me2"
+            aria-haspopup="menu"
+            aria-label="Profile"
+          >
+            <span class="wav sm" id="me2-av"></span>
+          </button>
+        </div>
+        <div id="view"></div>
+      </main>
     </div>
-    <div class="prog"><span id="tc">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><span id="td">0:00</span></div>
-  </div>
-  <div class="right"><button class="ib sm" id="xfbtn" aria-label="Crossfade" aria-haspopup="menu"></button><button class="ib sm" id="qbtn" aria-label="Queue"></button><span class="ib sm" id="vic"></span><input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"></div>
-</footer>
 
-<div id="npshade"></div>
-<section class="np" id="np" aria-label="Now Playing">
-  <button id="close-np" aria-label="Minimize"></button>
-  <div class="np-body">
-    <div class="np-art">
-      <div id="nfly"><div id="ncv"></div></div>
-      <div class="np-meta"><div class="nx"><h2><span class="mq" id="nt"></span></h2><p><span class="mq lnk" id="na" role="button" tabindex="0" aria-haspopup="menu"></span></p></div><div class="nb"><button class="ib" id="nfav" aria-label="Favourite"></button><button class="ib" id="nmore" aria-label="More options" aria-haspopup="menu"></button></div></div>
-      <div class="np-ctl">
-        <div class="prog"><span id="ntc">0:00</span><input type="range" id="nseek" min="0" max="1000" value="0" aria-label="Position"><span id="ntd">0:00</span></div>
-        <div class="b"><button class="ib" id="nprev" aria-label="Previous"></button><button class="ib" id="nplay" aria-label="Play"></button><button class="ib" id="nnext" aria-label="Next"></button></div>
-        <div class="nvol" id="nvolr"><span id="nvl"></span><input type="range" id="nvol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume"><span id="nvh"></span></div>
-        <div class="np-foot"><button class="ib" id="np-air" aria-label="AirPlay"></button><button class="ib" id="np-q" aria-label="Queue"></button></div>
+    <footer class="player" id="player" aria-label="Player">
+      <div class="pl-info" id="open-np" role="button" tabindex="0" aria-label="Open Now Playing">
+        <div id="pcv"></div>
+        <div class="txt">
+          <div class="t mq" id="pt">Nothing playing</div>
+          <div class="a mq lnk" id="pa" role="button" tabindex="0" aria-haspopup="menu">&nbsp;</div>
+        </div>
       </div>
-    </div>
-    <div class="npq"><div class="qpills"><button class="ib" id="nshuf" aria-label="Shuffle"></button><button class="ib" id="nrep" aria-label="Repeat"></button><button class="ib" id="ninf" aria-label="Autoplay"></button><button class="ib" id="np-xf" aria-label="Crossfade" aria-haspopup="menu"></button></div><div class="qh"><h3 id="qtitle">Continue Listening</h3><p id="qfrom"></p></div><div class="qpanel" id="qpanel"></div></div>
-  </div>
-</section>
+      <div class="ctl">
+        <div class="b">
+          <button class="ib hide-m" id="shuf" aria-label="Shuffle"></button>
+          <button class="ib" id="prev" aria-label="Previous"></button>
+          <button class="ib big" id="play" aria-label="Play"></button>
+          <button class="ib" id="next" aria-label="Next"></button>
+          <button class="ib hide-m" id="rep" aria-label="Repeat"></button>
+        </div>
+        <div class="prog">
+          <span id="tc">0:00</span
+          ><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position" /><span id="td">0:00</span>
+        </div>
+      </div>
+      <div class="right">
+        <button class="ib sm" id="xfbtn" aria-label="Crossfade" aria-haspopup="menu"></button
+        ><button class="ib sm" id="qbtn" aria-label="Queue"></button><span class="ib sm" id="vic"></span
+        ><input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume" />
+      </div>
+    </footer>
 
-<nav class="tabbar" id="tabbar"></nav>
-<div class="who" id="who" hidden role="dialog" aria-modal="true" aria-label="Choose a profile"></div>
-<div id="toast" role="status"></div>
-<audio id="audio" preload="metadata"></audio>
+    <div id="npshade"></div>
+    <section class="np" id="np" aria-label="Now Playing">
+      <button id="close-np" aria-label="Minimize"></button>
+      <div class="np-body">
+        <div class="np-art">
+          <div id="nfly"><div id="ncv"></div></div>
+          <div class="np-meta">
+            <div class="nx">
+              <h2><span class="mq" id="nt"></span></h2>
+              <p><span class="mq lnk" id="na" role="button" tabindex="0" aria-haspopup="menu"></span></p>
+            </div>
+            <div class="nb">
+              <button class="ib" id="nfav" aria-label="Favourite"></button
+              ><button class="ib" id="nmore" aria-label="More options" aria-haspopup="menu"></button>
+            </div>
+          </div>
+          <div class="np-ctl">
+            <div class="prog">
+              <span id="ntc">0:00</span
+              ><input type="range" id="nseek" min="0" max="1000" value="0" aria-label="Position" /><span id="ntd"
+                >0:00</span
+              >
+            </div>
+            <div class="b">
+              <button class="ib" id="nprev" aria-label="Previous"></button
+              ><button class="ib" id="nplay" aria-label="Play"></button
+              ><button class="ib" id="nnext" aria-label="Next"></button>
+            </div>
+            <div class="nvol" id="nvolr">
+              <span id="nvl"></span
+              ><input type="range" id="nvol" min="0" max="1" step="0.01" value="0.8" aria-label="Volume" /><span
+                id="nvh"
+              ></span>
+            </div>
+            <div class="np-foot">
+              <button class="ib" id="np-air" aria-label="AirPlay"></button
+              ><button class="ib" id="np-q" aria-label="Queue"></button>
+            </div>
+          </div>
+        </div>
+        <div class="npq">
+          <div class="qpills">
+            <button class="ib" id="nshuf" aria-label="Shuffle"></button
+            ><button class="ib" id="nrep" aria-label="Repeat"></button
+            ><button class="ib" id="ninf" aria-label="Autoplay"></button
+            ><button class="ib" id="np-xf" aria-label="Crossfade" aria-haspopup="menu"></button>
+          </div>
+          <div class="qh">
+            <h3 id="qtitle">Continue Listening</h3>
+            <p id="qfrom"></p>
+          </div>
+          <div class="qpanel" id="qpanel"></div>
+        </div>
+      </div>
+    </section>
 
-<script src="app.js"></script>
-</body>
+    <nav class="tabbar" id="tabbar"></nav>
+    <div class="who" id="who" hidden role="dialog" aria-modal="true" aria-label="Choose a profile"></div>
+    <div id="toast" role="status"></div>
+    <audio id="audio" preload="metadata"></audio>
+
+    <script src="app.js"></script>
+  </body>
 </html>

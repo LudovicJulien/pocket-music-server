@@ -255,13 +255,14 @@ dev.py          local development server
 
 ```sh
 pip install -r requirements-dev.txt   # ruff and mypy, at the versions CI uses
+npm ci                                # Prettier and ESLint, for the page
 sh check.sh                           # what CI runs: lint, format, types, shell scripts, tests, browser tests
 git config core.hooksPath .githooks   # once per clone: check.sh runs before every push
 ```
 
 `check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. Without shellcheck installed, it only checks the shell scripts for syntax. `E2E=0 sh check.sh` leaves the browser tests out.
 
-The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. ruff and mypy are pinned because a new release can add rules that fail code that passed before; raise the version in `requirements-dev.txt` on purpose, and fix what it finds in the same commit.
+The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. The tools are pinned because a new release can add rules that fail code that passed before; raise a version in `requirements-dev.txt` or `package.json` on purpose, and fix what it finds in the same commit.
 
 `tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers the page's security policy, metadata cleanup, delayed profile writes, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
 

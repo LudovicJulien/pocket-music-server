@@ -10,3 +10,6 @@ config.json
 
 .DS_Store
 Thumbs.db
+
+# JavaScript tools (npm install)
+node_modules/
