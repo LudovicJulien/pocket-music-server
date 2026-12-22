@@ -315,8 +315,8 @@ function route() {
 function transition(nav) {
   setFlyingCover(nav.src);
   const root = document.documentElement;
-  root.classList.add('vt');
-  root.classList.toggle('vt-tap', !nav.swipe);
+  root.classList.add('paging');
+  root.classList.toggle('paging-tap', !nav.swipe);
   /* Safari flies the cover without the tilt of its card: a card of a tilted shelf goes flat while its cover leaves */
   const tilted = nav.opening && nav.src && nav.src.closest('.shelf.cf>.card');
   if (tilted) {
@@ -331,12 +331,12 @@ function transition(nav) {
     t.finished.finally(() => {
       if (flight === t) {
         endFlight();
-        root.classList.remove('vt', 'vt-tap');
+        root.classList.remove('paging', 'paging-tap');
       }
     });
   } catch {
     // a transition already running: the page changes without one
-    root.classList.remove('vt', 'vt-tap');
+    root.classList.remove('paging', 'paging-tap');
     endFlight();
     render(nav);
     bgSettled();

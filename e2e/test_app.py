@@ -196,7 +196,7 @@ class AppTest:
 
     def wait_idle(self):
         """Until no page change is running."""
-        self.page.wait_for_function("() => !document.documentElement.classList.contains('vt')", timeout=5000)
+        self.page.wait_for_function("() => !document.documentElement.classList.contains('paging')", timeout=5000)
         self.page.wait_for_timeout(150)
 
     def open_album(self):
@@ -226,6 +226,16 @@ class AppTest:
             self.page.wait_for_timeout(200)
         self.wait_idle()
         self.assertEqual(self.page.evaluate("location.hash"), "#albums")
+
+    def test_the_texts_keep_their_size_during_a_page_change(self):
+        # the class set on the page during a change was once also the class of page titles: every text took the
+        # titles' tighter letter spacing, then sprang back wider when the change ended
+        self.open_album()
+        look = """() => [...document.querySelectorAll('#view .dh p, #view .row .rt')]
+            .map(e => { const s = getComputedStyle(e); return [s.fontWeight, s.letterSpacing, s.fontSize]; })"""
+        before = self.page.evaluate(look)
+        self.page.evaluate("document.documentElement.classList.add('paging', 'paging-tap')")
+        self.assertEqual(self.page.evaluate(look), before)
 
     def test_swipe_right_closes_the_album(self):
         # WebKit on Linux has touch events but cannot make them: new Touch() is refused

@@ -322,10 +322,10 @@ main {
 /* A page opened or closed with a tap fades through dark: the old one is gone before the new one comes, so their
    texts never show over each other, while the cover flies and the dock stays. Swipes keep the cross-fade, which
    starts from the page behind already in view. */
-html.vt-tap::view-transition-old(root) {
+html.paging-tap::view-transition-old(root) {
   animation: vtout 0.14s cubic-bezier(0.4, 0, 1, 1) both;
 }
-html.vt-tap::view-transition-new(root) {
+html.paging-tap::view-transition-new(root) {
   animation: vtin 0.3s cubic-bezier(0, 0, 0.2, 1) 0.14s both;
 }
 @keyframes vtout {
@@ -374,8 +374,8 @@ html.vt-tap::view-transition-new(root) {
   animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 @supports (-webkit-touch-callout: none) {
-  html.vt .glass,
-  html.vt .player {
+  html.paging .glass,
+  html.paging .player {
     background-color: rgba(26, 26, 28, 0.94);
   }
 }
