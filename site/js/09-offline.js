@@ -83,7 +83,7 @@ async function keepOffline(cache, track, asked) {
   offlineFiles[track.id] = file;
   saveOffline();
   if (old && old !== file) cache.delete(absoluteUrl(old));
-  for (const img of [track.cover, track.card, track.thumb]) if (img) cache.add(img).catch(() => {});
+  for (const img of [track.large || track.cover, track.card, track.thumb]) if (img) cache.add(img).catch(() => {});
   return true;
 }
 

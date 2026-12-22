@@ -7,9 +7,10 @@ function prepareAlbumPage(card) {
     track = album && album.tracks[0];
   if (!track) return;
   tintFor(track);
-  if (!track.cover || keptCovers.has(track.cover)) return;
+  const src = track.large || track.cover;
+  if (!src || keptCovers.has(src)) return;
   const img = new Image();
-  img.src = track.cover;
+  img.src = src;
   img.decode().then(
     () => keepCover(img),
     () => {}, // a cover that cannot load leaves its colour, as on the page

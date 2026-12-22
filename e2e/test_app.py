@@ -46,7 +46,7 @@ def png(rgb, size=64):
 
 def seed(www):
     """Two albums of three songs and two singles, with covers."""
-    for sub in ("music", "covers"):
+    for sub in ("music", "covers", "thumbs"):
         os.makedirs(os.path.join(www, sub), exist_ok=True)
     songs = [(album, artist, color, f"{album} {n}") for album, artist, color in ALBUMS for n in (1, 2, 3)]
     songs += [("", "Solo", "#30d158", "Single A"), ("", "Duo", "#ff9f0a", "Single B")]
@@ -55,8 +55,9 @@ def seed(www):
         tid = f"yt-e2e{i:07d}"
         with open(os.path.join(www, "music", tid + ".m4a"), "wb") as f:
             f.write(b"\0" * 64)
-        with open(os.path.join(www, "covers", tid + ".png"), "wb") as f:
-            f.write(png(bytes.fromhex(color[1:])))
+        for path in (f"covers/{tid}.png", f"thumbs/{tid}.png", f"thumbs/{tid}@400.png", f"thumbs/{tid}@800.png"):
+            with open(os.path.join(www, path), "wb") as f:
+                f.write(png(bytes.fromhex(color[1:])))
         tracks.append(
             {
                 "id": tid,
@@ -66,6 +67,10 @@ def seed(www):
                 "duration": 180 + i,
                 "file": f"music/{tid}.m4a",
                 "cover": f"covers/{tid}.png",
+                # the copies the board makes of the cover: the server keeps them only all together
+                "thumb": f"thumbs/{tid}.png",
+                "card": f"thumbs/{tid}@400.png",
+                "large": f"thumbs/{tid}@800.png",
                 "color": color,
                 "source": "YouTube",
                 "url": "https://www.youtube.com/watch?v=" + tid[3:],
@@ -268,6 +273,10 @@ class AppTest:
             "['#tabbar', '.tbp', '.tbs'].map(s => getComputedStyle(document.querySelector(s)).viewTransitionName)"
         )
         self.assertEqual(names, ["none", "dock", "dock-search"])
+
+    def test_the_album_page_shows_the_large_copy_of_the_cover(self):
+        self.open_album()
+        self.assertRegex(self.page.locator("#view .dh .cv img").last.get_attribute("src"), r"^thumbs/.*@800\.png$")
 
     def test_swipe_right_closes_the_album(self):
         # WebKit on Linux has touch events but cannot make them: new Touch() is refused

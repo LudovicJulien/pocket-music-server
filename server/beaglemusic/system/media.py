@@ -17,6 +17,14 @@ THUMB_SIZE = 128
 # cards are about 170 px wide on a phone, drawn at 2x or 3x
 CARD_SIZE = 400
 COVER_MAX_SIZE = 800
+# The album page and the player show the cover at full size: in WebP it weighs some 45 % of the JPEG cover
+# (601 KB instead of 1325 KB for the 21 covers measured on the board), at the same size.
+LARGE_SIZE = COVER_MAX_SIZE
+SCALES = {
+    "thumb": f"{THUMB_SIZE}:{THUMB_SIZE}",
+    "card": f"'min({CARD_SIZE},iw)':'min({CARD_SIZE},ih)'",
+    "large": f"'min({LARGE_SIZE},iw)':'min({LARGE_SIZE},ih)'",
+}
 LOUDNESS_TARGET = -14.0
 # Re-encoding takes ~2 min per track on the board: smaller deviations are left alone.
 LOUDNESS_TOLERANCE = 1.5
@@ -114,8 +122,8 @@ def needs_thumb(track: JsonObject) -> bool:
         return False
     if not library.from_cover(track) or not track.get("color"):
         return True
-    # made as JPEG before WebP
-    return webp() and not track["thumb"].endswith(".webp")
+    # made as JPEG before WebP, or before the large copy existed
+    return webp() and (not track["thumb"].endswith(".webp") or not track.get("large"))
 
 
 def needs_loudness(track: JsonObject) -> bool:
@@ -182,13 +190,14 @@ def sweep_covers() -> None:
 
 
 def _thumbs_command(src: str, made: dict[str, str], tmp: dict[str, str], ext: str) -> list[str]:
-    """One ffmpeg run that writes the thumb and the card to tmp, and the average colour to its output."""
+    """One ffmpeg run that writes the thumb, the card and the large copy to tmp, and the average colour to its
+    output."""
     quality = ["-c:v", "libwebp", "-quality", "75"] if ext == "webp" else ["-q:v", "5"]
+    inputs = "".join(f"[{k}_in]" for k in made)
+    scaled = "".join(f"[{k}_in]scale={SCALES[k]}[{k}];" for k in made)
     graph = (
-        "[0:v]crop='min(iw,ih)':'min(iw,ih)',split=3[a][b][c];"
-        f"[a]scale={THUMB_SIZE}:{THUMB_SIZE}[thumb];"
-        f"[b]scale='min({CARD_SIZE},iw)':'min({CARD_SIZE},ih)'[card];"
-        "[c]scale=1:1:flags=area,format=rgb24[color]"
+        f"[0:v]crop='min(iw,ih)':'min(iw,ih)',split={len(made) + 1}{inputs}[color_in];"
+        f"{scaled}[color_in]scale=1:1:flags=area,format=rgb24[color]"
     )
     args = [ffmpeg(), "-v", "error", "-y", "-i", src, "-filter_complex", graph]
     for k in made:
@@ -197,14 +206,17 @@ def _thumbs_command(src: str, made: dict[str, str], tmp: dict[str, str], ext: st
 
 
 def make_thumbs(cover: str) -> JsonObject | None:
-    """{"thumb", "card", "color"} for a cover, from a single ffmpeg run, or None. The colour is the average of the
-    square, from the cover scaled down to one pixel."""
+    """{"thumb", "card", "large", "color"} for a cover, from a single ffmpeg run, or None. The large copy is only
+    made in WebP: in JPEG it would be the cover again. The colour is the average of the square, from the cover scaled
+    down to one pixel."""
     stem = library.thumb_stem(cover)
     src = config.library_path(cover)
     if not ffmpeg() or not stem or not os.path.isfile(src):
         return None
     ext = "webp" if webp() else "jpg"
     made = {"thumb": f"{stem}.{ext}", "card": f"{stem}@{CARD_SIZE}.{ext}"}
+    if ext == "webp":
+        made["large"] = f"{stem}@{LARGE_SIZE}.{ext}"
     tmp = {k: config.library_path(rel) + ".tmp." + ext for k, rel in made.items()}
     try:
         r = run_ffmpeg(_thumbs_command(src, made, tmp, ext), THUMBS_TIME_S, output=True)
@@ -232,7 +244,7 @@ def sweep_thumbs() -> None:
             for t in d["tracks"]:
                 if made.get(t.get("cover")):
                     t.update(made[t["cover"]])
-    used = {t.get(k) for t in library.tracks() for k in ("thumb", "card")}
+    used = {t.get(k) for t in library.tracks() for k in ("thumb", "card", "large")}
     for name in os.listdir(config.library_path("thumbs")):
         if "thumbs/" + name not in used:
             storage.remove_quietly(config.library_path("thumbs", name))

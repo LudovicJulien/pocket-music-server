@@ -150,7 +150,7 @@ Measured on a BeagleBone Black:
 - yt-dlp stays loaded in two worker processes (25 to 50 MB each), one for searches and one for downloads, because starting yt-dlp costs 2.6 s. A search takes about 2 s.
 - A download takes about 20 s. The first one after YouTube changes its player takes about 50 s, because Node needs 35 s to analyse the player. The service keeps the result for the following downloads. If YouTube stays silent for 3 minutes, the worker is killed and restarted.
 - ffmpeg is suspended while a download runs. With a single core, running both doubled the download time (121 s instead of 52 s).
-- Lists load 128 px thumbnails of 2 to 7 KB, and cards 400 px ones of about 20 KB, instead of full covers of 20 to 70 KB. They are WebP when ffmpeg can write it (Debian's can), JPEG otherwise.
+- Lists load 128 px thumbnails of 2 to 7 KB, and cards 400 px ones of about 20 KB, instead of full covers of 20 to 70 KB. They are WebP when ffmpeg can write it (Debian's can), JPEG otherwise. With WebP, the board also makes a full-size WebP copy of each cover for the album page and the player, at about 45 % of the JPEG's weight.
 - Until a cover arrives, its square shows the cover's average colour, measured by the board along with the thumbnails.
 - Media files get a new name whenever they change, so phones cache them for a year.
 - The page downloads the next track in the queue while the current one plays, so it can start even if the Wi-Fi drops. Tracks over 15 minutes are streamed as usual to spare the phone's memory.

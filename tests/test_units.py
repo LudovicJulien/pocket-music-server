@@ -313,7 +313,7 @@ class SquareCoverTest(unittest.TestCase):
                     f.write(b"img")
         return mock.Mock(returncode=0, stdout=bytes([255, 128, 0]), stderr=b"")
 
-    def test_thumbnails_card_and_colour_come_from_one_run(self):
+    def test_thumbnails_card_large_copy_and_colour_come_from_one_run(self):
         with open(os.path.join(self.dir, "covers", "a.jpg"), "wb") as f:
             f.write(b"jpg")
         library.save({"tracks": [{"id": "1", "cover": "covers/a.jpg"}, {"id": "2", "cover": "covers/a.jpg"}]})
@@ -327,11 +327,11 @@ class SquareCoverTest(unittest.TestCase):
             media.sweep_thumbs()
         self.assertFalse(any(map(media.needs_thumb, library.tracks())))
         self.assertEqual(run.call_count, 1)
-        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "color": "#ff8000"}
+        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "large": "thumbs/a@800.webp", "color": "#ff8000"}
         self.assertEqual([{k: t[k] for k in made} for t in library.tracks()], [made, made])
-        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "thumbs"))), ["a.webp", "a@400.webp"])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.dir, "thumbs"))), ["a.webp", "a@400.webp", "a@800.webp"])
 
-    def test_jpeg_thumbnails_are_made_again_in_webp(self):
+    def test_jpeg_thumbnails_and_those_without_a_large_copy_are_made_again(self):
         old = {
             "id": "1",
             "cover": "covers/a.jpg",
@@ -344,10 +344,21 @@ class SquareCoverTest(unittest.TestCase):
                 self.assertFalse(media.needs_thumb(old))
             with mock.patch.object(media, "webp", return_value=True):
                 self.assertTrue(media.needs_thumb(old))
+                webp = {**old, "thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp"}
+                self.assertTrue(media.needs_thumb(webp))
+                self.assertFalse(media.needs_thumb({**webp, "large": "thumbs/a@800.webp"}))
             self.assertTrue(media.needs_thumb({**old, "color": ""}))
 
+    def test_without_webp_no_large_copy_is_made(self):
+        command = media._thumbs_command(
+            "in.jpg", {"thumb": "t.jpg", "card": "c.jpg"}, {"thumb": "t", "card": "c"}, "jpg"
+        )
+        graph = command[command.index("-filter_complex") + 1]
+        self.assertIn("split=3[thumb_in][card_in][color_in]", graph)
+        self.assertNotIn("large", graph)
+
     def test_thumbnails_of_another_cover_are_dropped_on_save(self):
-        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "color": "#ff8000"}
+        made = {"thumb": "thumbs/a.webp", "card": "thumbs/a@400.webp", "large": "thumbs/a@800.webp", "color": "#ff8000"}
         library.save(
             {"tracks": [{"id": "1", "cover": "covers/a.jpg", **made}, {"id": "2", "cover": "covers/b.jpg", **made}]}
         )

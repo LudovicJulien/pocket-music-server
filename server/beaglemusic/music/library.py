@@ -67,9 +67,10 @@ def artist_names() -> set[str]:
     return {t.get("artist") or "" for t in tracks()}
 
 
-# Made from the cover in one go by media.make_thumbs(): a small square for track rows, a bigger one for cards, and the
-# cover's average colour, which the page shows while they load. They go when the cover changes.
-FROM_COVER = ("thumb", "card", "color")
+# Made from the cover in one go by media.make_thumbs(): a small square for track rows, a bigger one for cards, a large
+# one for the album page and the player, and the cover's average colour, which the page shows while they load. They go
+# when the cover changes.
+FROM_COVER = ("thumb", "card", "large", "color")
 
 
 def thumb_stem(cover: str | None) -> str:

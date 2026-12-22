@@ -242,7 +242,8 @@ document.addEventListener(
 );
 const coverImg = src =>
   `<img src="${escapeHtml(src)}" alt="" ${keptCovers.has(src) ? 'class="ok known" decoding="sync"' : 'loading="lazy" decoding="async"'} data-opt>`;
-/* The board makes two smaller copies of each cover: thumb (128 px) for rows, card (400 px) for cards. fit picks one.
+/* The board makes copies of each cover: thumb (128 px) for rows, card (400 px) for cards, both picked by fit, and
+   large, the cover at full size in WebP, lighter than the cover itself, for everything else.
    Until the image arrives, the square shows the cover's average colour. A full-size cover not loaded yet is laid
    over its card when that one is already known, so a page opened from a card never shows an empty square. */
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -252,7 +253,12 @@ function coverHtml(track, cls, fit) {
     ? track.color
     : `linear-gradient(135deg,hsl(${h} 72% 58%),hsl(${(h + 55) % 360} 70% 36%))`;
   fit = fit || (cls === 'sm' ? 'thumb' : '');
-  const src = fit === 'thumb' && track.thumb ? track.thumb : fit === 'card' && track.card ? track.card : track.cover;
+  const src =
+    fit === 'thumb' && track.thumb
+      ? track.thumb
+      : fit === 'card' && track.card
+        ? track.card
+        : track.large || track.cover;
   const under = !fit && track.card && keptCovers.has(track.card) && !keptCovers.has(src) ? coverImg(track.card) : '';
   return `<div class="cv ${cls || ''}" style="background:${bg}">${src ? under + coverImg(src) : `<span>${icons.note}</span>`}</div>`;
 }
