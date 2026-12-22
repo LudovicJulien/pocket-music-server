@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Generic, TypeVar, cast
 
 from ..core.config import CFG
 from ..core.types import JsonObject
@@ -17,8 +17,8 @@ from .ytworker import ERROR_MAX, NODE_MIN_DEFAULT
 
 APP_NODE = "/opt/beaglemusic/node/bin/node"
 PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Checking yt-dlp and Node costs ~0.3 s on the board: a good answer is kept 10 min, a bad one 1 min, so that a fix
-# shows up soon.
+# Checking yt-dlp and Node starts programs that take 0.3 to 3 s on the board: a good answer is kept 10 min, a bad one
+# 1 min, so that a fix shows up soon.
 GOOD_ANSWER_KEPT_S, BAD_ANSWER_KEPT_S = 600, 60
 SOCKET_TIMEOUT_S = 30
 
@@ -26,8 +26,38 @@ SOCKET_TIMEOUT_S = 30
 State = tuple[bool, str, tuple[str | None, str] | None]
 
 node_status: JsonObject = {"found": "", "need": NODE_MIN_DEFAULT}
-_state_cache: JsonObject = {"t": 0.0, "v": None}
-_runtime_cache: JsonObject = {"t": 0.0, "v": None}
+
+T = TypeVar("T")
+
+
+class Kept(Generic[T]):
+    """A value slow to work out, kept GOOD_ANSWER_KEPT_S when good and BAD_ANSWER_KEPT_S otherwise. Past that, the
+    value kept is still answered at once while a thread works it out again: only the very first request waits."""
+
+    def __init__(self, work_out: Callable[[], T], is_good: Callable[[T], bool]) -> None:
+        self.work_out, self.is_good = work_out, is_good
+        self.value: T | None = None
+        self.at = 0.0
+        self.refreshing = threading.Lock()
+
+    def get(self) -> T:
+        if not self.at:
+            return self.refresh()
+        kept_s = GOOD_ANSWER_KEPT_S if self.is_good(cast(T, self.value)) else BAD_ANSWER_KEPT_S
+        if time.time() - self.at >= kept_s and self.refreshing.acquire(blocking=False):
+            threading.Thread(target=self._refresh_in_background, daemon=True).start()
+        return cast(T, self.value)
+
+    def refresh(self) -> T:
+        value = self.work_out()
+        self.value, self.at = value, time.time()
+        return value
+
+    def _refresh_in_background(self) -> None:
+        try:
+            self.refresh()
+        finally:
+            self.refreshing.release()
 
 
 class Worker:
@@ -162,18 +192,14 @@ def info() -> JsonObject | None:
 
 
 def start_workers() -> None:
-    threading.Thread(target=lambda: (queries.ensure(), downloads.ensure()), daemon=True).start()
+    """Starts the workers, then checks yt-dlp, so that the first look at the Add page does not wait for it."""
+    threading.Thread(target=lambda: (queries.ensure(), downloads.ensure(), state()), daemon=True).start()
 
 
 def js_runtime() -> str | None:
     """The --js-runtimes value yt-dlp needs to solve YouTube's JavaScript challenges, or None.
     Kept like state(): the board status panel asks for it on every refresh."""
-    cached = _runtime_cache["v"]
-    if time.time() - _runtime_cache["t"] < (GOOD_ANSWER_KEPT_S if cached else BAD_ANSWER_KEPT_S):
-        return cached
-    runtime = _find_js_runtime()
-    _runtime_cache.update(t=time.time(), v=runtime)
-    return runtime
+    return _js_runtime.get()
 
 
 def _node_version(path: str) -> str:
@@ -213,13 +239,7 @@ def node_problem() -> str:
 
 def state() -> State:
     """Whether yt-dlp can be used, kept GOOD_ANSWER_KEPT_S or BAD_ANSWER_KEPT_S."""
-    cached = _state_cache["v"]
-    kept = GOOD_ANSWER_KEPT_S if cached and cached[0] else BAD_ANSWER_KEPT_S
-    if cached and time.time() - _state_cache["t"] < kept:
-        return cached
-    found = _check_state()
-    _state_cache.update(t=time.time(), v=found)
-    return found
+    return _state.get()
 
 
 def _check_state() -> State:
@@ -233,6 +253,10 @@ def _check_state() -> State:
     if not runtime:
         return False, node_problem() + ". Run install.sh again.", None
     return True, "", (exe, runtime)
+
+
+_js_runtime: Kept[str | None] = Kept(_find_js_runtime, bool)
+_state: Kept[State] = Kept(_check_state, lambda found: found[0])
 
 
 def require() -> tuple[str | None, str]:

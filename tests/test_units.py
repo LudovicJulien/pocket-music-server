@@ -154,6 +154,49 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(search.result("abcdefghijk", "x", "Daft Punk - Topic", 0)["artist"], "Daft Punk")
 
 
+class KeptTest(unittest.TestCase):
+    """The yt-dlp and Node checks: only the first request waits for them."""
+
+    def setUp(self):
+        self.answers = iter(["first", "second", "third"])
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.kept = ytdlp.Kept(self.work_out, is_good=lambda value: True)
+
+    def work_out(self):
+        value = next(self.answers)
+        if value != "first":
+            self.started.set()
+            self.release.wait(5)
+        return value
+
+    def test_the_first_request_waits_and_the_next_ones_get_the_value_kept(self):
+        self.assertEqual(self.kept.get(), "first")
+        self.assertEqual(self.kept.get(), "first")
+        self.assertFalse(self.started.is_set())
+
+    def test_an_old_value_is_answered_at_once_while_one_thread_works_it_out_again(self):
+        self.kept.get()
+        self.kept.at -= ytdlp.GOOD_ANSWER_KEPT_S
+        self.assertEqual(self.kept.get(), "first")
+        self.assertTrue(self.started.wait(5))
+        self.assertEqual(self.kept.get(), "first")  # no second thread while the first one runs
+        self.release.set()
+        for _ in range(100):
+            if self.kept.value == "second":
+                break
+            time.sleep(0.01)
+        self.assertEqual(self.kept.get(), "second")
+
+    def test_a_bad_answer_is_kept_for_a_shorter_time(self):
+        kept = ytdlp.Kept(lambda: None, is_good=bool)
+        kept.get()
+        kept.at -= ytdlp.BAD_ANSWER_KEPT_S
+        with mock.patch.object(threading, "Thread") as thread:
+            kept.get()
+        thread.assert_called_once()
+
+
 class PacerTest(unittest.TestCase):
     def test_requests_start_an_interval_apart(self):
         pacer = search.Pacer(0.05)
