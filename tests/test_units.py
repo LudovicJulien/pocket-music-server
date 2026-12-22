@@ -443,7 +443,9 @@ class CertificateTest(unittest.TestCase):
         answer = mock.Mock(stdout=f"notAfter={end}\n")
         for patch in (
             mock.patch.object(health.os.path, "isfile", return_value=True),
+            mock.patch.object(health.os.path, "getmtime", return_value=1.0),
             mock.patch.object(health.subprocess, "run", return_value=answer),
+            mock.patch.object(health, "_cert_ends", {}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -455,6 +457,24 @@ class CertificateTest(unittest.TestCase):
             self.assertEqual(
                 health._tls(), {"https_port": 443, "https_host": "b.t.ts.net", "tls_auto": True, "tls_days": 10}
             )
+        self.assertEqual(health.subprocess.run.call_count, 2)
+
+    def test_the_certificate_is_read_again_only_when_its_file_changes(self):
+        end = time.strftime("%b %d %H:%M:%S %Y GMT", time.gmtime(time.time() + 40 * 86400))
+        mtime = [1.0]
+        with (
+            mock.patch.object(health.os.path, "getmtime", side_effect=lambda path: mtime[0]),
+            mock.patch.object(health.subprocess, "run", return_value=mock.Mock(stdout=f"notAfter={end}\n")) as run,
+            mock.patch.object(health, "_cert_ends", {}),
+        ):
+            for _ in range(3):
+                health._cert_end("board.crt")
+            self.assertEqual(run.call_count, 1)
+            mtime[0] = 2.0
+            health._cert_end("board.crt")
+            self.assertEqual(run.call_count, 2)
+
+    def test_alerts_of_the_tailscale_certificate(self):
         tailscale_soon = {"tls_days": 9, "tls_auto": True}
         alerts = [a["msg"] for a in health._alerts(dict(self.quiet, **tailscale_soon))]
         self.assertEqual(alerts, ["The HTTPS certificate expires in 9 days. Is the board still in the tailnet?"])

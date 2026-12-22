@@ -126,18 +126,32 @@ def _tls() -> JsonObject:
         cert, info = TLS_CERT, {"https_port": HTTPS_PORT}
     if not os.path.isfile(cert):
         return {}
+    end = _cert_end(cert)
+    return info if end is None else dict(info, tls_days=int((end - time.time()) // DAY_S))
+
+
+# Running openssl took 0.2 to 0.5 s on the board, most of a status report. A certificate only changes when it is
+# renewed, which writes its file again: its end is read once per version of the file.
+_cert_ends: dict[tuple[str, float], float] = {}
+
+
+def _cert_end(cert: str) -> float | None:
+    """When the certificate in this file expires, in seconds since the epoch, or None when it cannot be read."""
     try:
-        r = subprocess.run(
-            ["openssl", "x509", "-enddate", "-noout", "-in", cert],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        end = ssl.cert_time_to_seconds(r.stdout.strip().partition("=")[2])
+        key = (cert, os.path.getmtime(cert))
+        if key not in _cert_ends:
+            r = subprocess.run(
+                ["openssl", "x509", "-enddate", "-noout", "-in", cert],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            _cert_ends.clear()
+            _cert_ends[key] = ssl.cert_time_to_seconds(r.stdout.strip().partition("=")[2])
+        return _cert_ends[key]
     except (OSError, ValueError, subprocess.SubprocessError):
-        return info
-    return dict(info, tls_days=int((end - time.time()) // DAY_S))
+        return None
 
 
 # Thresholds of the alerts
