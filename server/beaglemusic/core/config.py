@@ -2,10 +2,12 @@ import json
 import os
 import sys
 
+from .types import JsonObject
+
 CONFIG_PATH = os.environ.get("BM_CONFIG", "/home/debian/beaglemusic/config.json")
 USER_AGENT = "BeagleMusic/1.0 (+personal music server)"
 
-CFG = {
+CFG: JsonObject = {
     "library_dir": "/home/debian/www",
     "data_dir": "",
     "min_free_mb": 150,
@@ -23,7 +25,7 @@ CFG = {
 }
 
 
-def load():
+def load() -> None:
     try:
         with open(CONFIG_PATH, encoding="utf-8") as f:
             CFG.update(json.load(f))
@@ -31,13 +33,14 @@ def load():
         print(f"config.json not found: {CONFIG_PATH}", file=sys.stderr)
 
 
-def app_dir():
+def app_dir() -> str:
     return os.path.dirname(os.path.abspath(CONFIG_PATH))
 
 
-def library_path(*parts):
+def library_path(*parts: str) -> str:
     return os.path.join(CFG["library_dir"], *parts)
 
 
-def data_path(*parts):
+def data_path(*parts: str) -> str:
+
     return os.path.join(CFG["data_dir"] or os.path.join(app_dir(), "data"), *parts)

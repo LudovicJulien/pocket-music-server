@@ -10,6 +10,7 @@ import threading
 import time
 
 from ..core import config, storage
+from ..core.types import JsonObject
 from ..music import library
 
 THUMB_SIZE = 128
@@ -25,66 +26,90 @@ MEASURE_TIME = (900, 1.0)
 ENCODE_TIME = (1800, 3.0)
 # A phone may still be using the file that a new one replaces.
 OLD_FILE_GRACE_S = 900
+# ffmpeg runs at the lowest priority but one, below nginx and the API
+NICENESS = "15"
+PICTURE_TIME_S = 60
+THUMBS_TIME_S = 90
+# Never louder than this peak, nor more than these changes of volume
+PEAK_MAX_DB, GAIN_MAX_DB, GAIN_MIN_DB = -1.0, 10.0, -20.0
+# Black bars: they come in pairs whose heights differ by at most BARS_UNEVEN_PX, each BARS_MIN_PX high at least,
+# and leave at least BARS_KEEP of the picture
+BARS_MIN_PX, BARS_UNEVEN_PX, BARS_KEEP = 4, 6, 0.6
+WAIT_STEP_S = 1
+RGB_BYTES = 3
 
 # Set while a YouTube download runs. The board has a single core, and even at low priority
 # ffmpeg doubled the duration of a download (121 s instead of 50 s), so it is suspended meanwhile.
 foreground_busy = threading.Event()
 
-failed_covers = set()
-failed_thumbs = set()
-failed_loudness = set()
+# files ffmpeg failed on: left alone until the service restarts, so that one file never blocks the others
+failed_covers: set[str] = set()
+failed_thumbs: set[str] = set()
+failed_loudness: set[str] = set()
 status = {"current": ""}
 
-
-def ffmpeg():
-    return shutil.which("ffmpeg")
+Done = subprocess.CompletedProcess[bytes]
 
 
-def run_ffmpeg(args, timeout, output=False):
+def ffmpeg() -> str:
+    """The ffmpeg program, or "" when the board has none."""
+    return shutil.which("ffmpeg") or ""
+
+
+def run_ffmpeg(args: list[str], timeout: int, output: bool = False) -> Done:
     """subprocess.run that SIGSTOPs ffmpeg while foreground_busy is set; paused time does not count toward timeout.
     With output, the result holds what ffmpeg wrote to stdout."""
     while foreground_busy.is_set():
-        time.sleep(1)
+        time.sleep(WAIT_STEP_S)
     nice = shutil.which("nice")
     out = subprocess.PIPE if output else subprocess.DEVNULL
-    p = subprocess.Popen([nice, "-n", "15", *args] if nice else args, stdout=out, stderr=subprocess.PIPE)
+    p = subprocess.Popen([nice, "-n", NICENESS, *args] if nice else args, stdout=out, stderr=subprocess.PIPE)
+    return _wait_pausing(p, args, timeout)
+
+
+def _pause_if_busy(p: subprocess.Popen[bytes], stopped: bool) -> bool:
+    """Stop or resume ffmpeg as foreground_busy says; returns whether it is stopped."""
+    busy = foreground_busy.is_set() and hasattr(signal, "SIGSTOP")
+    if busy != stopped:
+        p.send_signal(signal.SIGSTOP if busy else signal.SIGCONT)
+    return busy
+
+
+def _wait_pausing(p: subprocess.Popen[bytes], args: list[str], timeout: int) -> Done:
     deadline, stopped = time.time() + timeout, False
     while True:
         try:
-            data, err = p.communicate(timeout=1)
-            return subprocess.CompletedProcess(args, p.returncode, data, err)
+            data, err = p.communicate(timeout=WAIT_STEP_S)
         except subprocess.TimeoutExpired:
-            busy = foreground_busy.is_set() and hasattr(signal, "SIGSTOP")
-            if busy != stopped:
-                p.send_signal(signal.SIGSTOP if busy else signal.SIGCONT)
-                stopped = busy
-            if stopped:
-                deadline += 1
-            elif time.time() > deadline:
+            stopped = _pause_if_busy(p, stopped)
+            deadline += WAIT_STEP_S if stopped else 0
+            if time.time() > deadline:
                 p.kill()
                 p.communicate()
                 raise subprocess.TimeoutExpired(args, timeout) from None
+            continue
+        return subprocess.CompletedProcess(args, p.returncode, data, err)
 
 
-def needs_square(track):
+def needs_square(track: JsonObject) -> bool:
     """Deezer covers (-dz) are square already. YouTube thumbnails are 16:9 or 4:3."""
     cover = track.get("cover") or ""
     return cover.startswith("covers/") and cover not in failed_covers and not re.search(r"-(dz\d+|sq)\.\w+$", cover)
 
 
 @functools.lru_cache(maxsize=1)
-def webp():
+def webp() -> bool:
     """Whether this ffmpeg can write WebP, about a third smaller than JPEG at the same quality. Debian's can."""
     try:
         r = subprocess.run(
             [ffmpeg(), "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=30, check=False
         )
-    except (OSError, TypeError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):
         return False
     return re.search(r"\blibwebp\b", r.stdout) is not None
 
 
-def needs_thumb(track):
+def needs_thumb(track: JsonObject) -> bool:
     if not track.get("cover") or track["cover"] in failed_thumbs:
         return False
     if not library.from_cover(track) or not track.get("color"):
@@ -93,14 +118,15 @@ def needs_thumb(track):
     return webp() and not track["thumb"].endswith(".webp")
 
 
-def needs_loudness(track):
+def needs_loudness(track: JsonObject) -> bool:
     return bool(track.get("file")) and "norm" not in track and track["file"] not in failed_loudness
 
 
-def black_bars(src):
+def black_bars(src: str) -> str:
     """The crop filter that removes the black bars YouTube adds above and below some pictures, or ""."""
     r = run_ffmpeg(
-        [ffmpeg(), "-hide_banner", "-i", src, "-vf", "cropdetect=limit=24:round=2:skip=0", "-f", "null", "-"], 60
+        [ffmpeg(), "-hide_banner", "-i", src, "-vf", "cropdetect=limit=24:round=2:skip=0", "-f", "null", "-"],
+        PICTURE_TIME_S,
     )
     err = r.stderr.decode("utf-8", "replace")
     size, found = re.search(r"Video: .*?\b(\d{2,5})x(\d{2,5})\b", err), re.findall(r"crop=\d+:(\d+):\d+:(\d+)", err)
@@ -109,12 +135,12 @@ def black_bars(src):
     height, kept, top = int(size.group(2)), int(found[-1][0]), int(found[-1][1])
     bottom = height - kept - top
     # Bars come in equal pairs. A picture that is merely dark on one side keeps its full height.
-    if min(top, bottom) < 4 or abs(top - bottom) > 6 or kept < height * 0.6:
+    if min(top, bottom) < BARS_MIN_PX or abs(top - bottom) > BARS_UNEVEN_PX or kept < height * BARS_KEEP:
         return ""
     return f"crop=iw:{kept}:0:{top},"
 
 
-def make_square(cover):
+def make_square(cover: str) -> str:
     """Crop a cover to its centre, under a new name because phones cache covers for a year. Returns the path or ""."""
     rel = os.path.splitext(cover)[0] + "-sq.jpg"
     src, dst = config.library_path(cover), config.library_path(rel)
@@ -124,7 +150,8 @@ def make_square(cover):
     try:
         crop = black_bars(src) + "crop='min(iw,ih)':'min(iw,ih)'"
         crop += f",scale='min(iw,{COVER_MAX_SIZE})':'min(ih,{COVER_MAX_SIZE})'"
-        r = run_ffmpeg([ffmpeg(), "-v", "error", "-y", "-i", src, "-frames:v", "1", "-vf", crop, "-q:v", "2", tmp], 60)
+        args = [ffmpeg(), "-v", "error", "-y", "-i", src, "-frames:v", "1", "-vf", crop, "-q:v", "2", tmp]
+        r = run_ffmpeg(args, PICTURE_TIME_S)
         if r.returncode != 0 or not os.path.isfile(tmp):
             return ""
         os.replace(tmp, dst)
@@ -135,7 +162,7 @@ def make_square(cover):
         storage.remove_quietly(tmp)
 
 
-def sweep_covers():
+def sweep_covers() -> None:
     """The lock screen of a phone shows the cover file as it is, so the file itself must be square."""
     if not ffmpeg():
         return
@@ -154,16 +181,9 @@ def sweep_covers():
             storage.remove_library_file("covers", new)
 
 
-def make_thumbs(cover):
-    """{"thumb", "card", "color"} for a cover, from a single ffmpeg run, or None. The colour is the average of the
-    square, from the cover scaled down to one pixel."""
-    stem = library.thumb_stem(cover)
-    src = config.library_path(cover)
-    if not ffmpeg() or not stem or not os.path.isfile(src):
-        return None
-    ext, quality = ("webp", ["-c:v", "libwebp", "-quality", "75"]) if webp() else ("jpg", ["-q:v", "5"])
-    made = {"thumb": f"{stem}.{ext}", "card": f"{stem}@{CARD_SIZE}.{ext}"}
-    tmp = {k: config.library_path(rel) + ".tmp." + ext for k, rel in made.items()}
+def _thumbs_command(src: str, made: dict[str, str], tmp: dict[str, str], ext: str) -> list[str]:
+    """One ffmpeg run that writes the thumb and the card to tmp, and the average colour to its output."""
+    quality = ["-c:v", "libwebp", "-quality", "75"] if ext == "webp" else ["-q:v", "5"]
     graph = (
         "[0:v]crop='min(iw,ih)':'min(iw,ih)',split=3[a][b][c];"
         f"[a]scale={THUMB_SIZE}:{THUMB_SIZE}[thumb];"
@@ -173,10 +193,22 @@ def make_thumbs(cover):
     args = [ffmpeg(), "-v", "error", "-y", "-i", src, "-filter_complex", graph]
     for k in made:
         args += ["-map", f"[{k}]", "-frames:v", "1", *quality, tmp[k]]
-    args += ["-map", "[color]", "-frames:v", "1", "-f", "rawvideo", "pipe:1"]
+    return [*args, "-map", "[color]", "-frames:v", "1", "-f", "rawvideo", "pipe:1"]
+
+
+def make_thumbs(cover: str) -> JsonObject | None:
+    """{"thumb", "card", "color"} for a cover, from a single ffmpeg run, or None. The colour is the average of the
+    square, from the cover scaled down to one pixel."""
+    stem = library.thumb_stem(cover)
+    src = config.library_path(cover)
+    if not ffmpeg() or not stem or not os.path.isfile(src):
+        return None
+    ext = "webp" if webp() else "jpg"
+    made = {"thumb": f"{stem}.{ext}", "card": f"{stem}@{CARD_SIZE}.{ext}"}
+    tmp = {k: config.library_path(rel) + ".tmp." + ext for k, rel in made.items()}
     try:
-        r = run_ffmpeg(args, 90, output=True)
-        if r.returncode != 0 or len(r.stdout or b"") < 3 or not all(map(os.path.isfile, tmp.values())):
+        r = run_ffmpeg(_thumbs_command(src, made, tmp, ext), THUMBS_TIME_S, output=True)
+        if r.returncode != 0 or len(r.stdout or b"") < RGB_BYTES or not all(map(os.path.isfile, tmp.values())):
             return None
         for k, rel in made.items():
             os.replace(tmp[k], config.library_path(rel))
@@ -188,8 +220,8 @@ def make_thumbs(cover):
             storage.remove_quietly(path)
 
 
-def sweep_thumbs():
-    made = {}
+def sweep_thumbs() -> None:
+    made: dict[str, JsonObject | None] = {}
     for t in library.tracks():
         if needs_thumb(t) and t["cover"] not in made:
             made[t["cover"]] = make_thumbs(t["cover"])
@@ -206,32 +238,17 @@ def sweep_thumbs():
             storage.remove_quietly(config.library_path("thumbs", name))
 
 
-def time_limit(limits, duration):
+def time_limit(limits: tuple[int, float], duration: float | None) -> int:
     floor, per_second = limits
     return max(floor, int(per_second * (duration or 0)))
 
 
-def measure_loudness(path, duration=0):
+def measure_loudness(path: str, duration: float | None = 0) -> tuple[float, float] | None:
     """(integrated loudness in LUFS, sample peak in dBFS) or None."""
     if not ffmpeg():
         return None
-    r = run_ffmpeg(
-        [
-            ffmpeg(),
-            "-nostats",
-            "-hide_banner",
-            "-i",
-            path,
-            "-map",
-            "0:a:0",
-            "-af",
-            "ebur128=peak=sample",
-            "-f",
-            "null",
-            "-",
-        ],
-        time_limit(MEASURE_TIME, duration),
-    )
+    args = [ffmpeg(), "-nostats", "-hide_banner", "-i", path, "-map", "0:a:0", "-af", "ebur128=peak=sample"]
+    r = run_ffmpeg([*args, "-f", "null", "-"], time_limit(MEASURE_TIME, duration))
     err = r.stderr.decode("utf-8", "replace")
     summary = err[err.rfind("Summary:") :] if "Summary:" in err else ""
     lufs = re.search(r"\bI:\s+(-?[0-9.]+|-inf) LUFS", summary)
@@ -241,13 +258,13 @@ def measure_loudness(path, duration=0):
     return float(lufs.group(1)), float(peak.group(1)) if peak and peak.group(1) != "-inf" else 0.0
 
 
-def loudness_gain(lufs, peak):
-    """Gain toward the target that never pushes the peak above -1 dBFS."""
-    gain = min(LOUDNESS_TARGET - lufs, -1.0 - peak, 10.0)
-    return round(max(gain, -20.0), 1)
+def loudness_gain(lufs: float, peak: float) -> float:
+    """Gain toward the target that never pushes the peak above PEAK_MAX_DB."""
+    gain = min(LOUDNESS_TARGET - lufs, PEAK_MAX_DB - peak, GAIN_MAX_DB)
+    return round(max(gain, GAIN_MIN_DB), 1)
 
 
-def normalize(track):
+def normalize(track: JsonObject) -> JsonObject | None:
     """Measure a track and, if needed, re-encode it under a new name (phones cache music files forever).
     Returns the fields to store, or None on failure.
 
@@ -262,54 +279,41 @@ def normalize(track):
     fields = {"norm": 1, "lufs": round(lufs, 1), "gain": 0.0}
     if abs(gain) < LOUDNESS_TOLERANCE:
         return fields
+    rel = _reencode(track, gain)
+    return dict(fields, gain=gain, file=rel) if rel else None
+
+
+def _reencode(track: JsonObject, gain: float) -> str | None:
+    """The track with its volume changed by gain dB, as a new file; its path in the library, or None."""
     base = re.sub(r"-n\d+$", "", os.path.splitext(os.path.basename(track["file"]))[0])
     rel = f"music/{base}-n{int(time.time())}.m4a"
     dst = config.library_path(rel)
     tmp = dst + ".tmp.m4a"
+    source = ["-i", config.library_path(track["file"]), "-map", "0:a:0", "-af", f"volume={gain:.1f}dB"]
+    encode = ["-c:a", "aac", "-aac_coder", "fast", "-b:a", "160k", "-movflags", "+faststart"]
     try:
         r = run_ffmpeg(
-            [
-                ffmpeg(),
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                src,
-                "-map",
-                "0:a:0",
-                "-af",
-                f"volume={gain:.1f}dB",
-                "-c:a",
-                "aac",
-                "-aac_coder",
-                "fast",
-                "-b:a",
-                "160k",
-                "-movflags",
-                "+faststart",
-                tmp,
-            ],
-            time_limit(ENCODE_TIME, track.get("duration")),
+            [ffmpeg(), "-v", "error", "-y", *source, *encode, tmp], time_limit(ENCODE_TIME, track.get("duration"))
         )
         if r.returncode != 0 or not os.path.isfile(tmp):
             return None
         os.replace(tmp, dst)
+        return rel
     finally:
         storage.remove_quietly(tmp)
-    return dict(fields, gain=gain, file=rel)
 
 
-def remove_later(folder, key, rel):
+def remove_later(folder: str, key: str, rel: str) -> None:
     """Delete a replaced file after a while, unless a track uses it again."""
 
-    def remove():
+    def remove() -> None:
         if rel not in {t.get(key) for t in library.tracks()}:
             storage.remove_library_file(folder, rel)
 
     threading.Timer(OLD_FILE_GRACE_S, remove).start()
 
 
-def sweep_loudness():
+def sweep_loudness() -> None:
     # One track at a time: the library may change during a two-minute re-encode.
     try:
         _sweep_loudness()
@@ -317,7 +321,21 @@ def sweep_loudness():
         status["current"] = ""
 
 
-def _sweep_loudness():
+def _store_loudness(track: JsonObject, fields: JsonObject) -> None:
+    """Save what normalize() found, unless the track changed meanwhile; a replaced file goes after a while."""
+    old = None
+    with library.editing() as d:
+        same = next((x for x in d["tracks"] if x.get("id") == track["id"] and x.get("file") == track["file"]), None)
+        if same:
+            old = same["file"] if fields.get("file") else None
+            same.update(fields)
+        elif fields.get("file"):
+            storage.remove_quietly(config.library_path(fields["file"]))
+    if old:
+        remove_later("music", "file", old)
+
+
+def _sweep_loudness() -> None:
     while True:
         # shortest first, so that a long mix does not hold back the songs added after it
         todo = sorted((t for t in library.tracks() if needs_loudness(t)), key=lambda t: t.get("duration") or 0)
@@ -331,54 +349,55 @@ def _sweep_loudness():
             print(f"Loudness: {status['current']} failed ({e})", flush=True)
             fields = None
         if not fields:
-            # left alone until the service restarts, so that one file never blocks the others
             failed_loudness.add(track["file"])
             continue
-        old = None
-        with library.editing() as d:
-            same = next((x for x in d["tracks"] if x.get("id") == track["id"] and x.get("file") == track["file"]), None)
-            if same:
-                old = same["file"] if fields.get("file") else None
-                same.update(fields)
-            elif fields.get("file"):
-                storage.remove_quietly(config.library_path(fields["file"]))
-        if old:
-            remove_later("music", "file", old)
+        _store_loudness(track, fields)
         print(f"Loudness: {status['current']} ({fields['lufs']:.1f} LUFS, {fields['gain']:+.1f} dB)", flush=True)
 
 
-def clean_leftovers():
-    """Remove temporary files and old versions of normalised tracks and covers left by a restart."""
+def _remove_temporary_files() -> None:
     leftovers = (("music", (".tmp.m4a",)), ("covers", (".tmp.jpg",)), ("thumbs", (".tmp.jpg", ".tmp.webp")))
     for folder, suffixes in leftovers:
         d = config.library_path(folder)
         for name in os.listdir(d) if os.path.isdir(d) else []:
             if name.endswith(suffixes):
                 storage.remove_quietly(os.path.join(d, name))
+
+
+def _remove_replaced_covers() -> None:
     covers = {t.get("cover") for t in library.tracks()}
     for name in os.listdir(config.library_path("covers")):
         rel = "covers/" + name
         if rel not in covers and os.path.splitext(rel)[0] + "-sq.jpg" in covers:
             storage.remove_library_file("covers", rel)
+
+
+def _remove_replaced_music() -> None:
+    """Earlier versions of normalised tracks: music/<name>.<ext> or music/<name>-n<time>.m4a."""
     used = {t.get("file") for t in library.tracks()}
     music = config.library_path("music")
-    for rel in used:
-        m = re.match(r"^music/(.+)-n\d+\.m4a$", rel or "")
-        if not m:
-            continue
+    for m in filter(None, (re.match(r"^music/(.+)-n\d+\.m4a$", rel or "") for rel in used)):
+        version_re = re.compile(re.escape(m.group(1)) + r"(-n\d+)?\.[A-Za-z0-9]+$")
         for name in os.listdir(music):
-            if "music/" + name not in used and re.match(re.escape(m.group(1)) + r"(-n\d+)?\.[A-Za-z0-9]+$", name):
+            if "music/" + name not in used and version_re.match(name):
                 storage.remove_quietly(os.path.join(music, name))
 
 
-def pending():
+def clean_leftovers() -> None:
+    """Remove temporary files and old versions of normalised tracks and covers left by a restart."""
+    _remove_temporary_files()
+    _remove_replaced_covers()
+    _remove_replaced_music()
+
+
+def pending() -> tuple[int, int]:
     if not ffmpeg():
         return 0, 0
     tracks = library.tracks()
     return sum(map(needs_thumb, tracks)), sum(map(needs_loudness, tracks))
 
 
-def run_forever():
+def run_forever() -> None:
     try:
         clean_leftovers()
     except OSError as e:
@@ -391,5 +410,5 @@ def run_forever():
         for sweep in (sweep_covers, sweep_thumbs, sweep_loudness):
             try:
                 sweep()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 (a failed sweep must not stop the next ones, nor later ones)
                 print(f"{sweep.__name__}: {e}", flush=True)

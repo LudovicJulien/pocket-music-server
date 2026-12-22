@@ -1,7 +1,29 @@
 [tool.ruff]
-target-version = "py38"
+target-version = "py311"
 line-length = 120
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP", "SIM", "PL"]
-ignore = ["PLR2004", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLC0415", "SIM105"]
+select = ["E", "F", "W", "B", "UP", "SIM", "PL", "C90", "I", "ANN", "BLE", "S110", "ERA"]
+# ANN401: Any stays allowed for what yt-dlp and JSON return. PLC0415: some imports are made late on purpose (cycles,
+# start-up time). SIM105: try/except/pass reads plainer than contextlib.suppress.
+ignore = ["ANN401", "PLC0415", "SIM105"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "PLR2004", "BLE"]
+"e2e/**" = ["ANN", "PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.mypy]
+python_version = "3.11"
+files = ["server/beaglemusic", "dev.py", "bundle.py", "csp.py"]
+mypy_path = "server"
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = ["yt_dlp", "yt_dlp.*"]
+ignore_missing_imports = true

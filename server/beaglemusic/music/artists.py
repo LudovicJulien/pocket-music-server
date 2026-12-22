@@ -11,22 +11,24 @@ import time
 import urllib.parse
 
 from ..core import net, storage
+from ..core.types import JsonObject
+from ..core.units import DAY_S
 from ..youtube import metadata, search, ytdlp
 from . import library
 
-YT_RETRY_S = 30 * 86400
+YT_RETRY_S = 30 * DAY_S
 
 
-def is_automatic(entry):
+def is_automatic(entry: JsonObject) -> bool:
     return bool(entry.get("yt") or entry.get("dz"))
 
 
-def file_exists(rel):
+def file_exists(rel: str | None) -> bool:
     path = storage.library_file("artists", rel)
-    return bool(path) and os.path.isfile(path)
+    return path is not None and os.path.isfile(path)
 
 
-def set_image(name, rel, source=None, force=False):
+def set_image(name: str, rel: str | None, source: JsonObject | None = None, force: bool = False) -> bool:
     """Point an artist at rel (None removes the photo) and delete the previous file.
     An automatic photo (source given) never replaces a hand-uploaded one unless force: returns False then."""
     with library.LOCK:
@@ -45,7 +47,7 @@ def set_image(name, rel, source=None, force=False):
     return True
 
 
-def forget_missing():
+def forget_missing() -> list[str]:
     """Drop entries whose file was deleted by hand; returns their names."""
     missing = [
         n
@@ -59,14 +61,14 @@ def forget_missing():
     return missing
 
 
-def mark(name, **fields):
+def mark(name: str, **fields: object) -> None:
     with library.editing() as d:
         entry = d.setdefault("artists", {}).get(name)
         if entry is not None:
             entry.update(fields)
 
 
-def youtube_avatar(name):
+def youtube_avatar(name: str) -> tuple[str, str] | None:
     """(800 px picture URL, channel id) of the artist's channel, or None. Only an exact-name channel that is
     verified or named 'Name - Topic' counts, to rule out homonyms. Raises when YouTube returns nothing at all,
     which is an outage rather than a missing channel."""
@@ -87,14 +89,14 @@ def youtube_avatar(name):
         raise RuntimeError("YouTube returned nothing")
     wanted = name.strip().lower()
 
-    def title(c):
+    def title(c: JsonObject) -> str:
         return (c.get("title") or c.get("channel") or "").strip().lower()
 
     pick = next((c for c in channels if title(c) == wanted and c.get("channel_is_verified")), None) or next(
         (c for c in channels if title(c) == wanted + " - topic"), None
     )
     thumbs = sorted((pick or {}).get("thumbnails") or [], key=lambda t: int(t.get("width") or 0))
-    if not thumbs:
+    if not pick or not thumbs:
         return None
     src = thumbs[-1]["url"]
     src = "https:" + src if src.startswith("//") else src
@@ -102,14 +104,14 @@ def youtube_avatar(name):
     return src, str(pick.get("id") or pick.get("channel_id") or "")
 
 
-def _choose_source(name, current, artist_id, force):
+def _choose_source(name: str, current: JsonObject, artist_id: int | None, force: bool) -> tuple[str, JsonObject] | None:
     """(url, source) of the photo to download, or None to keep the current one."""
     yt_recent = time.time() - float(current.get("yt_none") or 0) < YT_RETRY_S
     yt_failed = False
     if force or not yt_recent:
         try:
             got = youtube_avatar(name)
-        except Exception:
+        except search.SEARCH_ERRORS:
             got, yt_failed = None, True
         if got:
             return got[0], {"yt": got[1] or True}
@@ -120,9 +122,9 @@ def _choose_source(name, current, artist_id, force):
         return None
     hit = metadata.deezer_artist(name, artist_id)
     url = hit and (hit.get("picture_big") or hit.get("picture_medium"))
-    if not url or "/images/artist//" in url:
+    if not hit or not url or "/images/artist//" in url:
         return None
-    source = {"dz": int(hit["id"])}
+    source: JsonObject = {"dz": int(hit["id"])}
     if (force or not yt_recent) and not yt_failed:
         source["yt_none"] = time.time()
     elif yt_recent:
@@ -130,7 +132,7 @@ def _choose_source(name, current, artist_id, force):
     return url, source
 
 
-def fetch_photo(name, artist_id=None, force=False):
+def fetch_photo(name: str, artist_id: int | None = None, force: bool = False) -> str | None:
     """Find a photo if the artist has none, or upgrade an automatic Deezer one (YouTube at most every 30 days,
     or the right Deezer artist when artist_id is known). force (the "refresh" button) replaces anything.
     Returns the new path or None; never raises, so it can never fail a download."""
@@ -144,13 +146,13 @@ def fetch_photo(name, artist_id=None, force=False):
         if current.get("image") and not force and (not is_automatic(current) or current.get("yt")):
             return None
         chosen = _choose_source(name, current, artist_id, force)
-        image = chosen and net.fetch_image(chosen[0])
-        if not image:
+        image = net.fetch_image(chosen[0]) if chosen else None
+        if not chosen or not image:
             return None
         rel = storage.save_bytes(f"artists/{storage.slug(name)}-{int(time.time() * 1000)}.{image[1]}", image[0])
         if not set_image(name, rel, chosen[1], force):
             storage.remove_library_file("artists", rel)
             return None
         return rel
-    except Exception:
+    except search.SEARCH_ERRORS:
         return None

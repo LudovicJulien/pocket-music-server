@@ -5,12 +5,16 @@ import copy
 import random
 import threading
 import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 
 from ..core import config, net, storage
+from ..core.types import JsonObject
+from ..core.units import HOUR_S
 from ..music import library, profiles
 from . import metadata, search
 
-REFRESH_AFTER_S = 6 * 3600
+REFRESH_AFTER_S = 6 * HOUR_S
 # A new track refreshes the suggestions sooner, but adding several in a row must not restart the searches each time.
 REFRESH_AFTER_ADD_S = 1800
 TOP_ARTISTS = 3
@@ -25,59 +29,91 @@ LONG_VIDEO_S = 600
 MAX_LONG_VIDEOS = 3
 MAX_RESULTS = 24
 NEW_ARTISTS = 2
+NEW_ARTIST_POOL = 8
 NEW_ARTIST_SLOTS = 6
 PER_NEW_ARTIST = 3
+# known artists' videos shown between two discoveries
+KNOWN_PER_NEW = 3
+SEARCH_WAIT_S = 120
 
-_state = {"cache": None, "lock": threading.Lock(), "busy": set()}
+# Taste: plays count less with age, favourites count as FAVOURITE_PLAYS plays
+PLAYS_HALF_LIFE_DAYS = 60.0
+FAVOURITE_PLAYS = 3.0
+DAY_MS = 864e5
+# Scores: a seed artist's weight, plus up to RANK_BONUS for the top search results, minus LONG_PENALTY for long videos
+RANK_BONUS = 0.3
+LONG_PENALTY = 1.5
+ADDED_WEIGHT = 1.6
+NEW_ARTIST_WEIGHT = 1.0
+RELATED_ASKED = 15
+RELATED_RANK_DECAY = 20.0
+
+_state: JsonObject = {"cache": None, "lock": threading.Lock(), "busy": set()}
 
 
-def _cache_path():
+@dataclass(frozen=True)
+class Seed:
+    """An artist whose videos are searched, with the weight of its results and the reason the page shows."""
+
+    artist: str
+    weight: float
+    why: str
+
+
+# {video id: (score, video)}
+Candidates = dict[str, tuple[float, JsonObject]]
+
+
+def _cache_path() -> str:
     return config.data_path("discover-cache.json")
 
 
-def _cache():
+def _cache() -> JsonObject:
     if _state["cache"] is None:
         c = storage.read_json(_cache_path(), {})
         _state["cache"] = c if isinstance(c, dict) else {}
     return _state["cache"]
 
 
-def _newest():
+def _newest() -> str:
     tracks = library.tracks()
     return tracks[-1]["id"] if tracks else ""
 
 
-def _store(pid, res, newest):
+def _store(pid: str, res: JsonObject, newest: str) -> None:
     with _state["lock"]:
         _cache()[pid] = [time.time(), res, newest]
         try:
             storage.write_json(_cache_path(), _cache())
-        except OSError:
-            pass
+        except OSError as e:
+            print(f"Suggestions not saved, kept in memory: {e}", flush=True)
 
 
-def taste(pid):
-    """Weight per artist from the profile's plays (halved every 60 days) and favourites (x3)."""
-    data = profiles.get_data(pid)
-    by_id = {t["id"]: t for t in library.tracks()}
+def _track_weights(data: JsonObject) -> dict[str, float]:
     now = time.time() * 1000
-    weights = {}
+    weights: dict[str, float] = {}
     for tid, p in (data.get("plays") or {}).items():
-        age_days = max(0.0, (now - float(p.get("last") or 0)) / 864e5)
-        weights[tid] = weights.get(tid, 0) + float(p.get("n") or 0) * 0.5 ** (age_days / 60.0)
+        age_days = max(0.0, (now - float(p.get("last") or 0)) / DAY_MS)
+        weights[tid] = weights.get(tid, 0) + float(p.get("n") or 0) * 0.5 ** (age_days / PLAYS_HALF_LIFE_DAYS)
     for tid in data.get("favs") or []:
-        weights[tid] = weights.get(tid, 0) + 3.0
-    per_artist = {}
-    for tid, w in weights.items():
+        weights[tid] = weights.get(tid, 0) + FAVOURITE_PLAYS
+    return weights
+
+
+def taste(pid: str) -> tuple[dict[str, float], dict[str, JsonObject]]:
+    """Weight per artist from the profile's plays (halved every 60 days) and favourites, and the tracks by id."""
+    by_id = {t["id"]: t for t in library.tracks()}
+    per_artist: dict[str, float] = {}
+    for tid, w in _track_weights(profiles.get_data(pid)).items():
         artist = by_id.get(tid, {}).get("artist", "")
         if w > 0 and artist and artist != metadata.UNKNOWN_ARTIST:
             per_artist[artist] = per_artist.get(artist, 0) + w
     return per_artist, by_id
 
 
-def added_artists(tracks, exclude):
+def added_artists(tracks: Iterable[JsonObject], exclude: list[str]) -> list[str]:
     """The latest artists added to the library, newest first, without those in exclude."""
-    out = []
+    out: list[str] = []
     for t in reversed(list(tracks)):
         artist = t.get("artist", "")
         if artist and artist != metadata.UNKNOWN_ARTIST and artist not in exclude and artist not in out:
@@ -85,37 +121,42 @@ def added_artists(tracks, exclude):
     return out[:ADDED_POOL]
 
 
-def related_artists(names, exclude):
+def _deezer_related(name: str) -> list[JsonObject]:
+    try:
+        artist = metadata.deezer_artist(name)
+        if not artist:
+            return []
+        url = f"https://api.deezer.com/artist/{int(artist['id'])}/related?limit={RELATED_ASKED}"
+        return net.http_json(url, timeout=10).get("data", [])
+    except net.FETCH_ERRORS:
+        return []
+
+
+def related_artists(names: list[str], exclude: set[str]) -> list[tuple[str, str]]:
     """[(name, source artist)] of Deezer's related artists, closest first, without those in exclude."""
-    score, source = {}, {}
+    score: dict[str, float] = {}
+    source: dict[str, str] = {}
     for i, name in enumerate(names):
-        try:
-            artist = metadata.deezer_artist(name)
-            if not artist:
-                continue
-            related = net.http_json(
-                f"https://api.deezer.com/artist/{int(artist['id'])}/related?limit=15", timeout=10
-            ).get("data", [])
-        except Exception:
-            continue
-        for rank, r in enumerate(related):
+        for rank, r in enumerate(_deezer_related(name)):
             other = (r.get("name") or "").strip()
             if not other or other.lower() in exclude or metadata.LABEL_RE.search(other):
                 continue
-            score[other] = score.get(other, 0) + (len(names) - i) * (1 - rank / 20.0)
+            score[other] = score.get(other, 0) + (len(names) - i) * (1 - rank / RELATED_RANK_DECAY)
             source.setdefault(other, name)
-    return [(n, source[n]) for n in sorted(score, key=score.get, reverse=True)]
+    return [(n, source[n]) for n in sorted(score, key=lambda n: score[n], reverse=True)]
 
 
 class Owned:
-    def __init__(self, by_id):
+    """What the library has, to leave out of the suggestions: the same video, or the same song from another one."""
+
+    def __init__(self, by_id: dict[str, JsonObject]) -> None:
         tracks = by_id.values()
         self.ids = set(by_id)
         self.urls = {t.get("url") for t in tracks}
         self.keys = {(t.get("title", "").lower(), t.get("artist", "").lower()) for t in tracks}
         self.songs = {metadata.song_core(t.get("title")) for t in tracks} - {""}
 
-    def has(self, r):
+    def has(self, r: JsonObject) -> bool:
         return (
             "yt-" + r["id"] in self.ids
             or r["url"] in self.urls
@@ -124,43 +165,57 @@ class Owned:
         )
 
 
-def _is_long(video):
+def _is_long(video: JsonObject) -> bool:
     return int(video.get("duration") or 0) > LONG_VIDEO_S
 
 
-def candidates(artist, rows, weight, owned, why):
-    """{video id: (score, video)} for an artist's search results, minus owned videos and off-topic results."""
+def candidates(seed: Seed, rows: list[JsonObject], owned: Owned) -> Candidates:
+    """A seed's search results, minus owned videos and off-topic results."""
     out = {}
     for idx, r in enumerate(rows):
-        if owned.has(r) or artist.lower() not in (r["title"] + " " + r["artist"]).lower():
+        if owned.has(r) or seed.artist.lower() not in (r["title"] + " " + r["artist"]).lower():
             continue
-        score = weight + (1 - idx / max(1, len(rows))) * 0.3 - (1.5 if _is_long(r) else 0)
-        out[r["id"]] = (score, dict(r, why=why))
+        score = seed.weight + (1 - idx / max(1, len(rows))) * RANK_BONUS - (LONG_PENALTY if _is_long(r) else 0)
+        out[r["id"]] = (score, dict(r, why=seed.why))
     return out
 
 
-def pick(cands, limit, per_key, used, longs, *, key=lambda v: v["artist"]):
-    """Best-scored videos, at most per_key per key and MAX_LONG_VIDEOS long ones overall (longs is a shared counter)."""
-    picked, per = [], {}
-    for _, v in sorted(cands.values(), key=lambda x: -x[0]):
-        if len(picked) >= limit:
-            break
-        if v["id"] in used or per.get(key(v), 0) >= per_key or (_is_long(v) and longs[0] >= MAX_LONG_VIDEOS):
-            continue
-        longs[0] += _is_long(v)
-        per[key(v)] = per.get(key(v), 0) + 1
-        used.add(v["id"])
-        picked.append(v)
-    return picked
+@dataclass
+class Picker:
+    """Picks the best videos over several calls: never the same one twice, and MAX_LONG_VIDEOS long ones overall."""
+
+    used: set[str] = field(default_factory=set)
+    longs: int = 0
+
+    def _takes(self, video: JsonObject) -> bool:
+        return video["id"] not in self.used and not (_is_long(video) and self.longs >= MAX_LONG_VIDEOS)
+
+    def pick(
+        self, cands: Candidates, limit: int, per_key: int, key: Callable[[JsonObject], str] = lambda v: v["artist"]
+    ) -> list[JsonObject]:
+        """Best-scored videos, at most per_key per key."""
+        picked: list[JsonObject] = []
+        per: dict[str, int] = {}
+        for _, v in sorted(cands.values(), key=lambda x: -x[0]):
+            if len(picked) >= limit:
+                break
+            if not self._takes(v) or per.get(key(v), 0) >= per_key:
+                continue
+            self.longs += _is_long(v)
+            per[key(v)] = per.get(key(v), 0) + 1
+            self.used.add(v["id"])
+            picked.append(v)
+        return picked
 
 
-def _search_all(names):
-    rows, threads = {}, []
+def _search_all(names: list[str]) -> tuple[dict[str, list[JsonObject]], list[threading.Thread]]:
+    rows: dict[str, list[JsonObject]] = {}
+    threads = []
 
-    def run(name):
+    def run(name: str) -> None:
         try:
             rows[name] = search.youtube_background(name, RESULTS_PER_ARTIST)
-        except Exception:
+        except search.SEARCH_ERRORS:
             rows[name] = []
 
     for name in names:
@@ -170,55 +225,68 @@ def _search_all(names):
     return rows, threads
 
 
-def compute(pid):
-    weights, by_id = taste(pid)
-    top = sorted(weights, key=weights.get, reverse=True)
-    favourites = top[:TOP_ARTISTS]
+def _seeds(weights: dict[str, float], by_id: dict[str, JsonObject]) -> list[Seed]:
+    """The artists played most, and a few drawn among those added lately."""
+    favourites = sorted(weights, key=lambda a: weights[a], reverse=True)[:TOP_ARTISTS]
     latest = added_artists(by_id.values(), favourites)
-    added = random.sample(latest, min(ADDED_ARTISTS, len(latest)))
-    seeds = favourites + added
-    res = {"results": [], "taste": {"artists": seeds}}
-    if not seeds or not search.available():
-        return res
-    owned = Owned(by_id)
-    rows, threads = _search_all(seeds)
-    in_library = {(t.get("artist") or "").strip().lower() for t in by_id.values()}
-    near = related_artists(seeds, in_library)[:8]
-    fresh = random.sample(near, min(NEW_ARTISTS, len(near)))
-    more_rows, more_threads = _search_all([a for a, _ in fresh])
-    for th in threads + more_threads:
-        th.join(120)
-    rows.update(more_rows)
-
     top_weight = max(weights.values(), default=1.0)
-    known_cands = {}
-    for a in seeds:
-        played = a in favourites
-        weight = weights[a] / top_weight + 1.0 if played else 1.6
-        why = ("Because you listen to " if played else "Because you added ") + a
-        for vid, c in candidates(a, rows.get(a) or [], weight, owned, why).items():
-            if vid not in known_cands or known_cands[vid][0] < c[0]:
-                known_cands[vid] = c
-    new_cands, artist_of = {}, {}
-    for a, origin in fresh:
-        c = candidates(a, rows.get(a) or [], 1.0, owned, "Discovery · similar to " + origin)
-        new_cands.update(c)
-        artist_of.update((vid, a) for vid in c)
-    used, longs = set(), [0]
-    new = pick(new_cands, NEW_ARTIST_SLOTS, PER_NEW_ARTIST, used, longs, key=lambda v: artist_of[v["id"]])
-    known = pick(known_cands, MAX_RESULTS - len(new), PER_CHANNEL, used, longs)
+    played = [Seed(a, weights[a] / top_weight + 1.0, "Because you listen to " + a) for a in favourites]
+    added = [
+        Seed(a, ADDED_WEIGHT, "Because you added " + a) for a in random.sample(latest, min(ADDED_ARTISTS, len(latest)))
+    ]
+    return played + added
+
+
+def _best_of(seeds: list[Seed], rows: dict[str, list[JsonObject]], owned: Owned) -> Candidates:
+    """The candidates of every seed; a video found for two seeds keeps its best score."""
+    best: Candidates = {}
+    for seed in seeds:
+        for vid, c in candidates(seed, rows.get(seed.artist) or [], owned).items():
+            if vid not in best or best[vid][0] < c[0]:
+                best[vid] = c
+    return best
+
+
+def _interleave(known: list[JsonObject], new: list[JsonObject]) -> list[JsonObject]:
+    """A discovery after every KNOWN_PER_NEW known videos."""
     mixed = []
     while known or new:
-        mixed += known[:3]
-        known = known[3:]
+        mixed += known[:KNOWN_PER_NEW]
+        known = known[KNOWN_PER_NEW:]
         if new:
             mixed.append(new.pop(0))
-    res["results"] = mixed[:MAX_RESULTS]
-    res["taste"]["new"] = [a for a, _ in fresh]
+    return mixed[:MAX_RESULTS]
+
+
+def compute(pid: str) -> JsonObject:
+    weights, by_id = taste(pid)
+    seeds = _seeds(weights, by_id)
+    res: JsonObject = {"results": [], "taste": {"artists": [s.artist for s in seeds]}}
+    if not seeds or not search.available():
+        return res
+    rows, threads = _search_all([s.artist for s in seeds])
+    in_library = {(t.get("artist") or "").strip().lower() for t in by_id.values()}
+    near = related_artists([s.artist for s in seeds], in_library)[:NEW_ARTIST_POOL]
+    fresh = [
+        Seed(a, NEW_ARTIST_WEIGHT, "Discovery · similar to " + origin)
+        for a, origin in random.sample(near, min(NEW_ARTISTS, len(near)))
+    ]
+    more_rows, more_threads = _search_all([s.artist for s in fresh])
+    for th in threads + more_threads:
+        th.join(SEARCH_WAIT_S)
+    rows.update(more_rows)
+
+    owned, picker = Owned(by_id), Picker()
+    new_cands = _best_of(fresh, rows, owned)
+    artist_of = {vid: seed.artist for seed in fresh for vid in candidates(seed, rows.get(seed.artist) or [], owned)}
+    new = picker.pick(new_cands, NEW_ARTIST_SLOTS, PER_NEW_ARTIST, key=lambda v: artist_of[v["id"]])
+    known = picker.pick(_best_of(seeds, rows, owned), MAX_RESULTS - len(new), PER_CHANNEL)
+    res["results"] = _interleave(known, new)
+    res["taste"]["new"] = [s.artist for s in fresh]
     return res
 
 
-def _refresh(pid):
+def _refresh(pid: str) -> None:
     try:
         newest = _newest()
         res = compute(pid)
@@ -231,7 +299,7 @@ def _refresh(pid):
             _state["busy"].discard(pid)
 
 
-def for_profile(pid, force=False):
+def for_profile(pid: str, force: bool = False) -> JsonObject:
     """The cached suggestions, right away. They are recomputed in the background when too old (sooner when a
     track was added since) or with force; "refreshing" then tells the page to ask again.
     Returns a copy: the caller marks owned results in place."""

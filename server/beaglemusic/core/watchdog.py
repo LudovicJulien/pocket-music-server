@@ -9,12 +9,13 @@ import socket
 import threading
 import time
 import urllib.request
+from http import HTTPStatus
 
 # no proxy: the request goes to the service itself
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def notify(state):
+def notify(state: str) -> None:
     address = os.environ.get("NOTIFY_SOCKET", "")
     if not address:
         return
@@ -25,18 +26,20 @@ def notify(state):
             s.connect(address)
             s.sendall(state.encode())
     except OSError:
+        # systemd went away (the board is shutting down): nobody is left to tell
         pass
 
 
-def answers(url, timeout):
+def answers(url: str, timeout: float) -> bool:
     try:
         with _opener.open(url, timeout=timeout) as r:
-            return r.status == 200
+            return r.status == HTTPStatus.OK
     except OSError:
         return False
 
 
-def start(host, port):
+def start(host: str, port: int) -> None:
+
     notify("READY=1")
     if host in ("", "0.0.0.0"):
         host = "127.0.0.1"
@@ -49,7 +52,7 @@ def start(host, port):
     every = usec / 1e6 / 3
     url = f"http://{host}:{port}/api/ping"
 
-    def feed():
+    def feed() -> None:
         while True:
             if answers(url, every):
                 notify("WATCHDOG=1")

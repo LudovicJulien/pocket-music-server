@@ -9,39 +9,47 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 
 from ..core import config, storage
 from ..core.errors import NotFound
+from ..core.types import JsonObject
 from .playlists import clean_name
 
 MAX_PROFILES = 12
+NAME_MAX = 24
 DATA_MAX_BYTES = 256 * 1024
 WRITE_EVERY_S = 30 * 60
 LOCK = threading.Lock()
-_held = {}  # profile id -> data not written yet
+_held: dict[str, JsonObject] = {}  # profile id -> data not written yet
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+YEAR_RE = re.compile(r"^\d{4}$")
 EMPTY_DATA = {"ts": 0, "favs": [], "plays": {}, "hist": [], "resume": None, "yr": {}}
 
 
-def folder():
+def folder() -> str:
     path = config.data_path("profiles")
     os.makedirs(path, exist_ok=True)
     return path
 
 
-def _index():
+def _index() -> str:
     return os.path.join(folder(), "index.json")
 
 
-def all_profiles():
+def all_profiles() -> list[JsonObject]:
     d = storage.read_json(_index(), {})
     return d.get("profiles", []) if isinstance(d, dict) else []
 
 
-def _name(d, profiles, own_id=None):
-    name = clean_name(d.get("name"), 24)
+def _save_index(profiles: list[JsonObject]) -> None:
+    storage.write_json(_index(), {"profiles": profiles})
+
+
+def _name(request: JsonObject, profiles: list[JsonObject], own_id: str | None = None) -> str:
+    name = clean_name(request.get("name"), NAME_MAX)
     if not name:
         raise ValueError("The name can't be empty.")
     if any(p["name"].lower() == name.lower() and p["id"] != own_id for p in profiles):
@@ -49,129 +57,170 @@ def _name(d, profiles, own_id=None):
     return name
 
 
-def _color(value):
+def _color(value: object) -> str:
     if not COLOR_RE.match(str(value)):
         raise ValueError("Invalid colour.")
     return str(value).lower()
 
 
-def apply(d):
-    """create, update or delete."""
-    action = d.get("action")
+def _create(profiles: list[JsonObject], request: JsonObject) -> JsonObject:
+    if not clean_name(request.get("name"), NAME_MAX):
+        raise ValueError("Give the profile a name.")
+    profile = {"id": os.urandom(4).hex(), "name": _name(request, profiles), "color": _color(request.get("color", ""))}
+    if len(profiles) >= MAX_PROFILES:
+        raise ValueError("Too many profiles.")
+    profiles.append(profile)
+    _save_index(profiles)
+    return {"profile": profile}
+
+
+def _update(profiles: list[JsonObject], profile: JsonObject, request: JsonObject) -> JsonObject:
+    if "name" in request:
+        profile["name"] = _name(request, profiles, profile["id"])
+    if "color" in request:
+        profile["color"] = _color(request["color"])
+    _save_index(profiles)
+    return {"profile": profile}
+
+
+def _delete(profiles: list[JsonObject], profile: JsonObject, request: JsonObject) -> JsonObject:
+    profiles.remove(profile)
+    _save_index(profiles)
+    _held.pop(profile["id"], None)
+    storage.remove_quietly(os.path.join(folder(), profile["id"] + ".json"))
+    return {"ok": True}
+
+
+_OPERATIONS: dict[str, Callable[[list[JsonObject], JsonObject, JsonObject], JsonObject]] = {
+    "update": _update,
+    "delete": _delete,
+}
+
+
+def apply(request: JsonObject) -> JsonObject:
+    """create, or one of _OPERATIONS on an existing profile."""
+    action = request.get("action")
+    if action != "create" and action not in _OPERATIONS:
+        raise ValueError("Unknown action.")
     with LOCK:
         profiles = all_profiles()
         if action == "create":
-            if not clean_name(d.get("name"), 24):
-                raise ValueError("Give the profile a name.")
-            profile = {"id": os.urandom(4).hex(), "name": _name(d, profiles), "color": _color(d.get("color", ""))}
-            if len(profiles) >= MAX_PROFILES:
-                raise ValueError("Too many profiles.")
-            profiles.append(profile)
-            storage.write_json(_index(), {"profiles": profiles})
-            return {"profile": profile}
-        pid = str(d.get("id", ""))
+            return _create(profiles, request)
+        pid = str(request.get("id", ""))
         profile = next((p for p in profiles if p["id"] == pid), None)
         if profile is None:
             raise NotFound("Profile not found.")
-        if action == "update":
-            if "name" in d:
-                profile["name"] = _name(d, profiles, pid)
-            if "color" in d:
-                profile["color"] = _color(d["color"])
-            storage.write_json(_index(), {"profiles": profiles})
-            return {"profile": profile}
-        if action == "delete":
-            profiles.remove(profile)
-            storage.write_json(_index(), {"profiles": profiles})
-            _held.pop(pid, None)
-            storage.remove_quietly(os.path.join(folder(), pid + ".json"))
-            return {"ok": True}
-        raise ValueError("Unknown action.")
+        return _OPERATIONS[action](profiles, profile, request)
 
 
-def _int(v, lo=0, hi=10**12):
+# Bounds of the listening data a phone sends
+COUNT_MAX = 10**12
+TIMESTAMP_MAX = 10**13  # JavaScript timestamps, in ms, passed 10**12 in 2001
+PLAYS_MAX = 10**6
+KEY_MAX = 80  # a track id or an artist name
+SONGS_MAX = 5000  # favourites and play counts
+QUEUE_MAX = 400
+QUEUE_INDEX_MAX = 1000
+SEARCHES_KEPT, SEARCH_MAX = 10, 60
+YEARS_KEPT, YEAR_TRACKS_MAX, YEAR_ARTISTS_MAX, YEAR_DAYS_MAX = 10, 3000, 1500, 400
+REPEAT_MODES = 2  # off, all, one
+POSITION_MAX_S = 1e5
+
+
+def _int(value: object, lo: int = 0, hi: int = COUNT_MAX) -> int:
     try:
-        return max(lo, min(hi, int(v)))
+        return max(lo, min(hi, int(value)))  # type: ignore[call-overload]
     except (TypeError, ValueError):
         return lo
 
 
-def _ms(v):
-    """A JavaScript timestamp. They passed 10**12 in 2001, so the default bound of _int would flatten them."""
-    return _int(v, 0, 10**13)
+def _ms(value: object) -> int:
+    return _int(value, 0, TIMESTAMP_MAX)
 
 
-def _strings(v, count, length):
-    return [str(x)[:length] for x in v[:count]] if isinstance(v, list) else []
+def _strings(value: object, count: int, length: int) -> list[str]:
+    return [str(x)[:length] for x in value[:count]] if isinstance(value, list) else []
 
 
-def _counts(v, limit):
-    return {str(k)[:80]: _int(n, 0, 10**6) for k, n in list(v.items())[:limit]} if isinstance(v, dict) else {}
+def _counts(value: object, limit: int) -> dict[str, int]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(k)[:KEY_MAX]: _int(n, 0, PLAYS_MAX) for k, n in list(value.items())[:limit]}
 
 
-def _year(v):
-    hours = v.get("h")
+def _dict(value: object) -> JsonObject:
+    return value if isinstance(value, dict) else {}
+
+
+def _year(year: JsonObject) -> JsonObject:
+    hours = year.get("h")
     hours = [_int(x) for x in hours[:24]] + [0] * (24 - len(hours[:24])) if isinstance(hours, list) else [0] * 24
-    days = v.get("d") if isinstance(v.get("d"), dict) else {}
+    days = _dict(year.get("d"))
     return {
-        "sec": _int(v.get("sec")),
-        "n": _int(v.get("n"), 0, 10**7),
-        "t": _counts(v.get("t"), 3000),
-        "ar": _counts(v.get("ar"), 1500),
+        "sec": _int(year.get("sec")),
+        "n": _int(year.get("n"), 0, 10 * PLAYS_MAX),
+        "t": _counts(year.get("t"), YEAR_TRACKS_MAX),
+        "ar": _counts(year.get("ar"), YEAR_ARTISTS_MAX),
         "h": hours,
-        "d": {str(k): _int(n) for k, n in list(days.items())[:400] if DAY_RE.match(str(k))},
+        "d": {str(k): _int(n) for k, n in list(days.items())[:YEAR_DAYS_MAX] if DAY_RE.match(str(k))},
     }
 
 
-def clean_data(b):
-    """Keep only the expected fields, within strict bounds: the page sends whatever it holds."""
-    if not isinstance(b, dict):
-        raise ValueError("Invalid data.")
-    plays = b.get("plays") if isinstance(b.get("plays"), dict) else {}
-    resume = b.get("resume")
-    years = b.get("yr") if isinstance(b.get("yr"), dict) else {}
+def _resume(resume: object) -> JsonObject | None:
+    if not isinstance(resume, dict) or not isinstance(resume.get("q"), list):
+        return None
     return {
-        "ts": _ms(b.get("ts")),
-        "favs": _strings(b.get("favs"), 5000, 80),
-        "plays": {
-            str(k)[:80]: {"n": _int(v.get("n"), 0, 10**6), "last": _ms(v.get("last"))}
-            for k, v in list(plays.items())[:5000]
-            if isinstance(v, dict)
-        },
-        "hist": _strings(b.get("hist"), 10, 60),
-        "resume": {
-            "q": _strings(resume["q"], 400, 80),
-            "b": _strings(resume.get("b"), 400, 80),
-            "i": _int(resume.get("i"), 0, 1000),
-            "t": max(0.0, min(1e5, float(resume.get("t") or 0))),
-            "sh": bool(resume.get("sh")),
-            "rp": _int(resume.get("rp"), 0, 2),
-            "ts": _ms(resume.get("ts")),
-        }
-        if isinstance(resume, dict) and isinstance(resume.get("q"), list)
-        else None,
-        "yr": {
-            y: _year(v)
-            for y, v in list(years.items())[:10]
-            if isinstance(y, str) and y.isdigit() and len(y) == 4 and isinstance(v, dict)
-        },
+        "q": _strings(resume["q"], QUEUE_MAX, KEY_MAX),
+        "b": _strings(resume.get("b"), QUEUE_MAX, KEY_MAX),
+        "i": _int(resume.get("i"), 0, QUEUE_INDEX_MAX),
+        "t": max(0.0, min(POSITION_MAX_S, float(resume.get("t") or 0))),
+        "sh": bool(resume.get("sh")),
+        "rp": _int(resume.get("rp"), 0, REPEAT_MODES),
+        "ts": _ms(resume.get("ts")),
     }
 
 
-def _data_path(pid):
+def _plays(plays: object) -> JsonObject:
+    return {
+        str(k)[:KEY_MAX]: {"n": _int(v.get("n"), 0, PLAYS_MAX), "last": _ms(v.get("last"))}
+        for k, v in list(_dict(plays).items())[:SONGS_MAX]
+        if isinstance(v, dict)
+    }
+
+
+def _is_year(key: object) -> bool:
+    return isinstance(key, str) and YEAR_RE.match(key) is not None
+
+
+def clean_data(blob: JsonObject) -> JsonObject:
+    """Keep only the expected fields, within strict bounds: the page sends whatever it holds."""
+    if not isinstance(blob, dict):
+        raise ValueError("Invalid data.")
+    years = _dict(blob.get("yr"))
+    return {
+        "ts": _ms(blob.get("ts")),
+        "favs": _strings(blob.get("favs"), SONGS_MAX, KEY_MAX),
+        "plays": _plays(blob.get("plays")),
+        "hist": _strings(blob.get("hist"), SEARCHES_KEPT, SEARCH_MAX),
+        "resume": _resume(blob.get("resume")),
+        "yr": {y: _year(v) for y, v in list(years.items())[:YEARS_KEPT] if _is_year(y) and isinstance(v, dict)},
+    }
+
+
+def _data_path(pid: str) -> str:
     if not ID_RE.match(pid) or not any(p["id"] == pid for p in all_profiles()):
         raise NotFound("Profile not found.")
     return os.path.join(folder(), pid + ".json")
 
 
-def get_data(pid):
+def get_data(pid: str) -> JsonObject:
     path = _data_path(pid)
     with LOCK:
         held = _held.get(pid)
-        return held if held is not None else storage.read_json(path, dict(EMPTY_DATA))
+        return held if held is not None else storage.read_json(path, None) or dict(EMPTY_DATA)
 
 
-def put_data(pid, blob):
+def put_data(pid: str, blob: JsonObject) -> JsonObject:
     clean = clean_data(blob)
     with LOCK:
         _data_path(pid)  # inside the lock: a profile deleted meanwhile must not come back
@@ -179,7 +228,7 @@ def put_data(pid, blob):
     return {"ok": True}
 
 
-def flush():
+def flush() -> None:
     """Write the data held in memory. Data that cannot be written stays held for the next time."""
     with LOCK:
         for pid in list(_held):
@@ -189,7 +238,7 @@ def flush():
             del _held[pid]
 
 
-def run_forever():
+def run_forever() -> None:
     while True:
         time.sleep(WRITE_EVERY_S)
         try:

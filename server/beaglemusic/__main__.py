@@ -1,8 +1,10 @@
 import os
 import signal
+import socket
 import sys
 import threading
 from http.server import ThreadingHTTPServer
+from typing import Any
 
 from . import api
 from .core import config, watchdog
@@ -14,12 +16,12 @@ from .youtube import downloads, ytdlp
 class QuietServer(ThreadingHTTPServer):
     """A browser closes the connections it keeps open whenever it likes: that is no error worth a traceback."""
 
-    def handle_error(self, request, client_address):
+    def handle_error(self, request: socket.socket | tuple[bytes, socket.socket], client_address: Any) -> None:
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
 
 
-def main():
+def main() -> None:
     config.load()
     for folder in ("music", "covers", "thumbs", "artists", "playlists"):
         os.makedirs(config.library_path(folder), exist_ok=True)
@@ -41,7 +43,7 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("Stopped.", flush=True)
     finally:
         profiles.flush()
 

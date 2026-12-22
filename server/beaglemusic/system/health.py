@@ -6,17 +6,23 @@ import shutil
 import ssl
 import subprocess
 import time
+from collections.abc import Iterator
 from datetime import date
 
 from ..core.config import CFG
+from ..core.types import JsonObject
+from ..core.units import DAY_S, MB
 from ..music import library
 from ..youtube import ytdlp
 from . import media, offsite, pageerrors
 
-_systemd_cache = {"t": 0.0, "v": {}}
+# systemctl takes a second or two on the board: its answers are kept this long
+TIMER_CACHE_S = 300
+_systemd_cache: JsonObject = {"t": 0.0, "v": {}}
+Alert = tuple[str, str]
 
 
-def _read(path):
+def _read(path: str) -> str:
     try:
         with open(path, encoding="utf-8") as f:
             return f.read()
@@ -24,7 +30,7 @@ def _read(path):
         return ""
 
 
-def _systemctl_show(unit, props):
+def _systemctl_show(unit: str, props: list[str]) -> dict[str, str]:
     try:
         out = subprocess.run(
             ["systemctl", "show", unit, "--timestamp=unix"] + ["-p" + p for p in props],
@@ -38,7 +44,7 @@ def _systemctl_show(unit, props):
         return {}
 
 
-def _timestamp(value):
+def _timestamp(value: str | None) -> int | None:
     value = value or ""
     if value.startswith("@") and value[1:].isdigit():
         return int(value[1:])
@@ -47,9 +53,9 @@ def _timestamp(value):
     return int(time.mktime(time.strptime(m.group(0), "%Y-%m-%d %H:%M:%S"))) if m else None
 
 
-def update_timer():
+def update_timer() -> JsonObject:
     """Last and next yt-dlp update from the systemd timer, cached 5 min; {} off the board."""
-    if time.time() - _systemd_cache["t"] < 300:
+    if time.time() - _systemd_cache["t"] < TIMER_CACHE_S:
         return _systemd_cache["v"]
     v = {}
     if shutil.which("systemctl"):
@@ -66,7 +72,7 @@ def update_timer():
     return v
 
 
-def _system():
+def _system() -> JsonObject:
     h = {}
     t = _read("/sys/class/thermal/thermal_zone0/temp").strip()
     h["temp_c"] = round(int(t) / 1000, 1) if t.lstrip("-").isdigit() else None
@@ -81,11 +87,11 @@ def _system():
     h["mem_total_mb"] = mem.get("MemTotal", 0) // 1024 or None
     h["mem_free_mb"] = mem.get("MemAvailable", 0) // 1024 or None
     du = shutil.disk_usage(CFG["library_dir"])
-    h["disk_total_mb"], h["disk_free_mb"] = int(du.total / 1048576), int(du.free / 1048576)
+    h["disk_total_mb"], h["disk_free_mb"] = int(du.total / MB), int(du.free / MB)
     return h
 
 
-def _tools():
+def _tools() -> JsonObject:
     lib = ytdlp.info()
     h = {
         "ytdlp": lib["version"] if lib else None,
@@ -96,7 +102,7 @@ def _tools():
     }
     if lib:
         h["ejs"] = bool(lib.get("ejs"))
-    m = re.match(r"^(\d{4})\.(\d{2})\.(\d{2})", h["ytdlp"] or "")
+    m = re.match(r"^(\d{4})\.(\d{2})\.(\d{2})", str(h["ytdlp"] or ""))
     if m:
         h["ytdlp_age_days"] = (date.today() - date(*map(int, m.groups()))).days
     return h
@@ -111,15 +117,11 @@ TS_CERT = "/etc/beaglemusic/tls/tailscale.crt"
 TS_NAME = "/etc/beaglemusic/tls/tailscale.name"
 
 
-def _tls():
+def _tls() -> JsonObject:
     """The secure address and the days left on its certificate, when install.sh set one up."""
     if CFG.get("network") == "tailscale":
-        cert, info = TS_CERT, {"https_port": 443, "tls_auto": True}
-        try:
-            with open(TS_NAME, encoding="utf-8") as f:
-                info["https_host"] = f.read().strip()
-        except OSError:
-            pass
+        cert = TS_CERT
+        info: JsonObject = {"https_port": 443, "tls_auto": True, "https_host": _read(TS_NAME).strip() or None}
     else:
         cert, info = TLS_CERT, {"https_port": HTTPS_PORT}
     if not os.path.isfile(cert):
@@ -135,56 +137,75 @@ def _tls():
         end = ssl.cert_time_to_seconds(r.stdout.strip().partition("=")[2])
     except (OSError, ValueError, subprocess.SubprocessError):
         return info
-    return dict(info, tls_days=int((end - time.time()) // 86400))
+    return dict(info, tls_days=int((end - time.time()) // DAY_S))
 
 
-def _alerts(h):
-    out = []
+# Thresholds of the alerts
+HOT_C, VERY_HOT_C = 70, 80
+LOW_DISK_MB = 1024
+LOW_MEMORY_MB = 60
+OLD_YTDLP_DAYS = 45
+# the board's own certificate is renewed by rerunning install.sh; Tailscale's by a timer a month before its end,
+# so 10 days left means that the renewal fails
+CERT_WARN_DAYS, AUTO_CERT_WARN_DAYS = 30, 10
+BACKUP_LATE_S = 3 * DAY_S
+
+
+def _hardware_alerts(h: JsonObject) -> Iterator[Alert]:
     temp = h["temp_c"]
-    if temp is not None and temp >= 80:
-        out.append(("bad", f"Processor very hot ({temp:.0f}°C). Give the board some air."))
-    elif temp is not None and temp >= 70:
-        out.append(("warn", f"Processor hot ({temp:.0f}°C)."))
+    if temp is not None and temp >= VERY_HOT_C:
+        yield "bad", f"Processor very hot ({temp:.0f}°C). Give the board some air."
+    elif temp is not None and temp >= HOT_C:
+        yield "warn", f"Processor hot ({temp:.0f}°C)."
     if h["disk_free_mb"] < CFG["min_free_mb"]:
-        out.append(("bad", "The board is full, so downloads are blocked. Delete some songs."))
-    elif h["disk_free_mb"] < 1024:
-        out.append(("warn", "Less than 1 GB free on the board."))
-    if h["mem_free_mb"] is not None and h["mem_free_mb"] < 60:
-        out.append(("warn", f"Memory almost full ({h['mem_free_mb']} MB available)."))
+        yield "bad", "The board is full, so downloads are blocked. Delete some songs."
+    elif h["disk_free_mb"] < LOW_DISK_MB:
+        yield "warn", "Less than 1 GB free on the board."
+    if h["mem_free_mb"] is not None and h["mem_free_mb"] < LOW_MEMORY_MB:
+        yield "warn", f"Memory almost full ({h['mem_free_mb']} MB available)."
+
+
+def _ytdlp_alerts(h: JsonObject) -> Iterator[Alert]:
     if not h["ytdlp_mode"]:
-        out.append(("bad", "yt-dlp is missing, so music cannot be added."))
+        yield "bad", "yt-dlp is missing, so music cannot be added."
     elif not h["ytdlp"]:
-        out.append(("warn", "yt-dlp is not running as a worker process. Searches and downloads are slower."))
+        yield "warn", "yt-dlp is not running as a worker process. Searches and downloads are slower."
     if h.get("ejs") is False:
-        out.append(
-            (
-                "warn",
-                "The script that solves YouTube's challenges (yt-dlp-ejs) is missing. Some downloads will fail. "
-                "Run install.sh again.",
-            )
+        yield (
+            "warn",
+            "The script that solves YouTube's challenges (yt-dlp-ejs) is missing. Some downloads will fail. "
+            "Run install.sh again.",
         )
     if not h["node"]:
-        out.append(("bad", ytdlp.node_problem() + ". Downloads fail. Run install.sh again."))
-    if h.get("ytdlp_age_days", 0) > 45:
-        out.append(("warn", f"yt-dlp is {h['ytdlp_age_days']} days old. YouTube may block it."))
+        yield "bad", ytdlp.node_problem() + ". Downloads fail. Run install.sh again."
+    if h.get("ytdlp_age_days", 0) > OLD_YTDLP_DAYS:
+        yield "warn", f"yt-dlp is {h['ytdlp_age_days']} days old. YouTube may block it."
     if h.get("update_last") and not h.get("update_ok"):
-        out.append(("warn", "The last automatic yt-dlp update failed."))
+        yield "warn", "The last automatic yt-dlp update failed."
     if "timer_on" in h and not h["timer_on"]:
-        out.append(("warn", "Automatic yt-dlp updates are turned off."))
+        yield "warn", "Automatic yt-dlp updates are turned off."
+
+
+def _service_alerts(h: JsonObject) -> Iterator[Alert]:
     if not h["ffmpeg"]:
-        out.append(("warn", "ffmpeg is missing: no thumbnails and no equal volume."))
-    # Tailscale's certificate is renewed by a timer a month before its end: 10 days left means the renewal fails
-    if h.get("tls_days") is not None and h["tls_days"] < (10 if h.get("tls_auto") else 30):
-        fix = "Is the board still in the tailnet?" if h.get("tls_auto") else "Run install.sh again."
-        out.append(("warn", f"The HTTPS certificate expires in {max(0, h['tls_days'])} days. {fix}"))
+        yield "warn", "ffmpeg is missing: no thumbnails and no equal volume."
+    days, auto = h.get("tls_days"), h.get("tls_auto")
+    if days is not None and days < (AUTO_CERT_WARN_DAYS if auto else CERT_WARN_DAYS):
+        fix = "Is the board still in the tailnet?" if auto else "Run install.sh again."
+        yield "warn", f"The HTTPS certificate expires in {max(0, days)} days. {fix}"
     if h["backup_error"]:
-        out.append(("warn", h["backup_error"]))
-    elif h["backup_to"] and h["backup_last"] and time.time() - h["backup_last"] > 3 * 86400:
-        out.append(("warn", "No backup to the drive for more than 3 days."))
-    return [{"level": level, "msg": msg} for level, msg in out]
+        yield "warn", h["backup_error"]
+    elif h["backup_to"] and h["backup_last"] and time.time() - h["backup_last"] > BACKUP_LATE_S:
+        yield "warn", "No backup to the drive for more than 3 days."
 
 
-def report():
+def _alerts(h: JsonObject) -> list[JsonObject]:
+    found = [*_hardware_alerts(h), *_ytdlp_alerts(h), *_service_alerts(h)]
+    return [{"level": level, "msg": msg} for level, msg in found]
+
+
+def report() -> JsonObject:
+
     h = dict(_system(), **_tools(), **update_timer(), **_tls())
     h["tracks"] = len(library.tracks())
     h["thumbs_pending"], h["norm_pending"] = media.pending()

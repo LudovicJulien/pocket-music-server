@@ -8,14 +8,26 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from ..core.config import CFG
+from ..core.types import JsonObject
+from .ytworker import ERROR_MAX, NODE_MIN_DEFAULT
 
 APP_NODE = "/opt/beaglemusic/node/bin/node"
 PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-node_status = {"found": "", "need": 22}
-_state_cache = {"t": 0.0, "v": None}
-_runtime_cache = {"t": 0.0, "v": None}
+# Checking yt-dlp and Node costs ~0.3 s on the board: a good answer is kept 10 min, a bad one 1 min, so that a fix
+# shows up soon.
+GOOD_ANSWER_KEPT_S, BAD_ANSWER_KEPT_S = 600, 60
+SOCKET_TIMEOUT_S = 30
+
+# (ok, reason when not, (yt-dlp program or None, --js-runtimes value) when ok)
+State = tuple[bool, str, tuple[str | None, str] | None]
+
+node_status: JsonObject = {"found": "", "need": NODE_MIN_DEFAULT}
+_state_cache: JsonObject = {"t": 0.0, "v": None}
+_runtime_cache: JsonObject = {"t": 0.0, "v": None}
 
 
 class Worker:
@@ -24,27 +36,30 @@ class Worker:
     START_TIMEOUT = 120
     RETRY_AFTER_FAILURE_S = 60
 
-    def __init__(self, name):
+    def __init__(self, name: str) -> None:
         self.name = name
         self.lock = threading.Lock()
-        self.proc = None
-        self.replies = None
-        self.info = None
+        self.proc: subprocess.Popen[str] | None = None
+        self.replies: queue.Queue[JsonObject | None] = queue.Queue()
+        self.info: JsonObject | None = None
         self.failed_at = 0.0
 
-    def alive(self):
+    def alive(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
-    def _pump(self, proc, replies):
+    @staticmethod
+    def _pump(proc: subprocess.Popen[str], replies: queue.Queue[JsonObject | None]) -> None:
+        assert proc.stdout is not None
         for line in proc.stdout:
             try:
                 replies.put(json.loads(line))
             except ValueError:
-                pass
+                # not an answer: a library that wrote to stdout despite the worker sending prints to stderr
+                continue
         replies.put(None)
 
-    def _start(self):
-        self.proc = subprocess.Popen(
+    def _start(self) -> subprocess.Popen[str]:
+        proc = subprocess.Popen(
             [sys.executable, "-m", "beaglemusic.youtube.ytworker"],
             cwd=PACKAGE_PARENT,
             stdin=subprocess.PIPE,
@@ -53,16 +68,17 @@ class Worker:
             encoding="utf-8",
             bufsize=1,
         )
-        self.replies = queue.Queue()
-        threading.Thread(target=self._pump, args=(self.proc, self.replies), daemon=True).start()
+        self.proc, self.replies = proc, queue.Queue()
+        threading.Thread(target=self._pump, args=(proc, self.replies), daemon=True).start()
         msg = self._next(self.START_TIMEOUT)
         if "fatal" in msg:
             self.kill()
             raise RuntimeError(msg["fatal"])
         self.info = msg["ready"]
-        print(f"yt-dlp {self.info['version']} ready ({self.name} worker, pid {self.proc.pid})", flush=True)
+        print(f"yt-dlp {msg['ready']['version']} ready ({self.name} worker, pid {proc.pid})", flush=True)
+        return proc
 
-    def _next(self, timeout):
+    def _next(self, timeout: float) -> JsonObject:
         try:
             msg = self.replies.get(timeout=timeout)
         except queue.Empty:
@@ -71,62 +87,69 @@ class Worker:
             raise RuntimeError("the yt-dlp process stopped")
         return msg
 
-    def kill(self):
-        if self.proc is not None:
-            try:
-                self.proc.kill()
-                self.proc.wait(timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-            for pipe in (self.proc.stdin, self.proc.stdout):
+    def kill(self) -> None:
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"yt-dlp ({self.name}) worker may still run: {e}", flush=True)
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe is not None:
                 try:
                     pipe.close()
                 except OSError:
-                    pass
-        self.proc = None
+                    # the process is dead: a pipe that fails to flush has nobody left to read it
+                    continue
 
-    def ensure(self):
+    def ensure(self) -> JsonObject | None:
         """Worker info once started, or None when yt_dlp cannot be imported."""
         if self.info and self.alive():
             return self.info
         if time.time() - self.failed_at < self.RETRY_AFTER_FAILURE_S:
             return None
         with self.lock:
-            if not self.alive():
-                try:
-                    self._start()
-                except Exception as e:
-                    self.failed_at = time.time()
-                    print(f"yt-dlp worker unavailable ({e}): falling back to the yt-dlp program", flush=True)
-                    return None
+            if self.alive():
+                return self.info
+            try:
+                self._start()
+            except (OSError, RuntimeError, KeyError) as e:
+                self.failed_at = time.time()
+                print(f"yt-dlp worker unavailable ({e}): falling back to the yt-dlp program", flush=True)
+                return None
         return self.info
 
-    def call(self, op, req, timeout, on_event=None):
+    def call(
+        self, op: str, req: JsonObject, timeout: float, on_event: Callable[[JsonObject], None] | None = None
+    ) -> Any:
         """timeout is the longest silence allowed: every progress event restarts it."""
         with self.lock:
-            if not self.alive():
-                self._start()
-            self.proc.stdin.write(json.dumps(dict(req, op=op), ensure_ascii=False) + "\n")
-            self.proc.stdin.flush()
+            proc = self.proc if self.proc is not None and self.alive() else self._start()
+            assert proc.stdin is not None
+            proc.stdin.write(json.dumps(dict(req, op=op), ensure_ascii=False) + "\n")
+            proc.stdin.flush()
             while True:
-                try:
-                    msg = self._next(timeout)
-                except TimeoutError:
-                    self.kill()
-                    print(f"yt-dlp ({self.name}) silent for {timeout} s: worker killed", flush=True)
-                    raise RuntimeError(
-                        f"YouTube stopped responding (over {timeout} s). Try again in a moment."
-                    ) from None
-                except RuntimeError:
-                    self.kill()
-                    raise
-                if "event" in msg:
-                    if on_event:
-                        on_event(msg["event"])
-                elif "error" in msg:
-                    raise RuntimeError("yt-dlp : " + msg["error"])
-                else:
-                    return msg.get("result")
+                msg = self._answer_or_kill(timeout)
+                if "event" not in msg:
+                    break
+                if on_event:
+                    on_event(msg["event"])
+        if "error" in msg:
+            raise RuntimeError("yt-dlp : " + msg["error"])
+        return msg.get("result")
+
+    def _answer_or_kill(self, timeout: float) -> JsonObject:
+        try:
+            return self._next(timeout)
+        except TimeoutError:
+            self.kill()
+            print(f"yt-dlp ({self.name}) silent for {timeout} s: worker killed", flush=True)
+            raise RuntimeError(f"YouTube stopped responding (over {timeout} s). Try again in a moment.") from None
+        except RuntimeError:
+            self.kill()
+            raise
 
 
 # Separate workers so that a 50-second download never blocks a search.
@@ -134,117 +157,129 @@ queries = Worker("search")
 downloads = Worker("download")
 
 
-def info():
+def info() -> JsonObject | None:
     return queries.ensure()
 
 
-def start_workers():
+def start_workers() -> None:
     threading.Thread(target=lambda: (queries.ensure(), downloads.ensure()), daemon=True).start()
 
 
-def js_runtime():
+def js_runtime() -> str | None:
     """The --js-runtimes value yt-dlp needs to solve YouTube's JavaScript challenges, or None.
     Kept like state(): the board status panel asks for it on every refresh."""
     cached = _runtime_cache["v"]
-    if time.time() - _runtime_cache["t"] < (600 if cached else 60):
+    if time.time() - _runtime_cache["t"] < (GOOD_ANSWER_KEPT_S if cached else BAD_ANSWER_KEPT_S):
         return cached
-    v = _find_js_runtime()
-    _runtime_cache.update(t=time.time(), v=v)
-    return v
+    runtime = _find_js_runtime()
+    _runtime_cache.update(t=time.time(), v=runtime)
+    return runtime
 
 
-def _find_js_runtime():
+def _node_version(path: str) -> str:
+    try:
+        run = subprocess.run([path, "--version"], capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return run.stdout.decode().strip()
+
+
+def _major(version: str) -> int:
+    head = version.lstrip("v").split(".")[0]
+    return int(head) if head.isdigit() else 0
+
+
+def _find_js_runtime() -> str | None:
     for exe, key in (("deno", "deno"), ("qjs", "quickjs"), ("quickjs", "quickjs")):
         path = shutil.which(exe)
         if path:
             return key if key == "deno" else f"{key}:{path}"
-    need = int((info() or {}).get("node_min") or 22)
+    need = int((info() or {}).get("node_min") or NODE_MIN_DEFAULT)
     node_status.update(found="", need=need)
     for path in (APP_NODE, shutil.which("node"), shutil.which("nodejs")):
         if not path or not os.access(path, os.X_OK):
             continue
-        try:
-            version = (
-                subprocess.run([path, "--version"], capture_output=True, timeout=10, check=False)
-                .stdout.decode()
-                .strip()
-            )
-            node_status["found"] = node_status["found"] or version
-            if int(version.lstrip("v").split(".")[0]) >= need:
-                return "node:" + path
-        except (OSError, ValueError, subprocess.SubprocessError):
-            pass
+        version = _node_version(path)
+        node_status["found"] = node_status["found"] or version
+        if _major(version) >= need:
+            return "node:" + path
     return None
 
 
-def node_problem():
+def node_problem() -> str:
     found = f" (the board has Node {node_status['found']})" if node_status["found"] else ""
     return f"yt-dlp needs Node {node_status['need']} or later{found}"
 
 
-def state():
-    """(ok, reason, (program, js_runtime)), kept 10 min when ok (checking costs ~0.3 s on the board), else 1 min."""
+def state() -> State:
+    """Whether yt-dlp can be used, kept GOOD_ANSWER_KEPT_S or BAD_ANSWER_KEPT_S."""
     cached = _state_cache["v"]
-    ttl = 600 if cached and cached[0] else 60
-    if cached and time.time() - _state_cache["t"] < ttl:
+    kept = GOOD_ANSWER_KEPT_S if cached and cached[0] else BAD_ANSWER_KEPT_S
+    if cached and time.time() - _state_cache["t"] < kept:
         return cached
+    found = _check_state()
+    _state_cache.update(t=time.time(), v=found)
+    return found
+
+
+def _check_state() -> State:
     lib = info()
     exe = shutil.which(CFG["ytdlp"])
     if not lib and not exe:
-        v = (
-            False,
-            "yt-dlp is not installed on the board. It also needs a recent Debian: see the README.",
-            None,
-        )
-    elif not lib and not _program_runs(exe):
-        v = (False, "yt-dlp is installed but does not start on this system (Debian too old).", None)
-    else:
-        rt = js_runtime()
-        v = (True, "", (exe, rt)) if rt else (False, node_problem() + ". Run install.sh again.", None)
-    _state_cache.update(t=time.time(), v=v)
-    return v
+        return False, "yt-dlp is not installed on the board. It also needs a recent Debian: see the README.", None
+    if not lib and not _program_runs(exe):
+        return False, "yt-dlp is installed but does not start on this system (Debian too old).", None
+    runtime = js_runtime()
+    if not runtime:
+        return False, node_problem() + ". Run install.sh again.", None
+    return True, "", (exe, runtime)
 
 
-def require():
+def require() -> tuple[str | None, str]:
     ok, why, tools = state()
-    if not ok:
+    if not ok or tools is None:
         raise RuntimeError(why)
     return tools
 
 
-def _program_runs(exe):
+def _program_runs(exe: str | None) -> bool:
+    if not exe:
+        return False
     try:
         return subprocess.run([exe, "--version"], capture_output=True, timeout=30, check=False).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
 
-def options(runtime, **extra):
+def options(runtime: str, **extra: object) -> JsonObject:
     name, _, path = runtime.partition(":")
-    return dict({"socket_timeout": 30, "js_runtimes": {name: {"path": path} if path else {}}}, **extra)
+    return dict({"socket_timeout": SOCKET_TIMEOUT_S, "js_runtimes": {name: {"path": path} if path else {}}}, **extra)
 
 
-def last_line(stderr):
-    return (stderr.decode("utf-8", "replace").strip().splitlines() or ["failed"])[-1][:200]
+def last_line(stderr: bytes) -> str:
+    return (stderr.decode("utf-8", "replace").strip().splitlines() or ["failed"])[-1][:ERROR_MAX]
 
 
-def flat(url, n, timeout=90):
+def flat(url: str, n: int, timeout: float = 90) -> list[JsonObject]:
     """The first n entries of a YouTube listing page, without per-video details."""
-    exe, rt = require()
+    exe, runtime = require()
     if info():
-        return queries.call("flat", {"url": url, "n": n, "opts": options(rt)}, timeout)
-    r = subprocess.run(
-        [exe, "--flat-playlist", "--dump-json", "--no-warnings", "--playlist-end", str(n), "--js-runtimes", rt, url],
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+        return queries.call("flat", {"url": url, "n": n, "opts": options(runtime)}, timeout)
+    if not exe:
+        raise RuntimeError("yt-dlp is not installed on the board.")
+    return _flat_with_program(exe, runtime, url, n, timeout)
+
+
+def _flat_with_program(exe: str, runtime: str, url: str, n: int, timeout: float) -> list[JsonObject]:
+    args = [exe, "--flat-playlist", "--dump-json", "--no-warnings", "--playlist-end", str(n), "--js-runtimes", runtime]
+    r = subprocess.run([*args, url], capture_output=True, timeout=timeout, check=False)
     entries = []
     for line in r.stdout.decode("utf-8", "replace").splitlines():
         try:
             entries.append(json.loads(line))
         except ValueError:
-            pass
+            # yt-dlp prints one JSON entry per line, and a warning now and then
+            continue
     if r.returncode != 0 and not entries:
         raise RuntimeError("yt-dlp : " + last_line(r.stderr))
     return entries

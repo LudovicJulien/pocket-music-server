@@ -5,17 +5,17 @@ Kept in memory only: a restart clears them. The same error from many phones take
 import threading
 import time
 
+from ..core.types import JsonObject
+
 KEEP = 20
 TEXT_MAX = {"message": 300, "where": 200, "page": 100, "agent": 200}
 
-_errors = {}
+_errors: dict[tuple[str, str], JsonObject] = {}
 _lock = threading.Lock()
 
 
-def add(report):
-    if not isinstance(report, dict):
-        raise ValueError("Expected an object.")
-    entry = {k: str(report.get(k) or "")[:n] for k, n in TEXT_MAX.items()}
+def add(report: JsonObject) -> None:
+    entry: JsonObject = {k: str(report.get(k) or "")[:n] for k, n in TEXT_MAX.items()}
     if not entry["message"]:
         raise ValueError("The error has no message.")
     key = (entry["message"], entry["where"])
@@ -32,12 +32,12 @@ def add(report):
         print(f"Page error: {entry['message']} at {entry['where']} on {entry['page']} ({entry['agent']})", flush=True)
 
 
-def recent():
+def recent() -> list[JsonObject]:
     with _lock:
         # newest first: an error seen again moves to the end of the dict
         return list(reversed(_errors.values()))
 
 
-def clear():
+def clear() -> None:
     with _lock:
         _errors.clear()

@@ -15,14 +15,17 @@ import json
 import mimetypes
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import bundle
 import csp
@@ -43,7 +46,7 @@ BUILT_TYPES = {
 FROM_SITE = {"sw.js", "manifest.webmanifest", "apple-touch-icon.png", "icon-192.png", "icon-512.png"}
 
 
-def prepare():
+def prepare() -> tuple[dict[str, Any], Path]:
     if not WWW.exists():
         DEV.mkdir(parents=True, exist_ok=True)
         shutil.copytree(SITE, WWW)
@@ -73,10 +76,19 @@ def prepare():
     return conf, run_cfg
 
 
+def content_type(path: Path) -> str:
+    found = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    if path.suffix == ".js":  # see BUILT_TYPES
+        found = "text/javascript"
+    if path.suffix in (".html", ".webmanifest", ".json"):
+        found += "; charset=utf-8"
+    return found
+
+
 class QuietServer(ThreadingHTTPServer):
     """A browser closes the connections it keeps open whenever it likes: that is no error worth a traceback."""
 
-    def handle_error(self, request, client_address):
+    def handle_error(self, request: socket.socket | tuple[bytes, socket.socket], client_address: Any) -> None:
         if not isinstance(sys.exc_info()[1], ConnectionError):
             super().handle_error(request, client_address)
 
@@ -86,10 +98,11 @@ class Front(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *args):
+    def log_message(self, format: str, *args: Any) -> None:
+        # every page load fetches dozens of files: the API server prints the errors that matter
         pass
 
-    def reply(self, code, data, content_type, extra=()):
+    def reply(self, code: int, data: bytes, content_type: str, extra: Iterable[tuple[str, str]] = ()) -> None:
         self.send_response(code)
         for name, value in (("Content-Type", content_type), *extra):
             self.send_header(name, value)
@@ -98,7 +111,7 @@ class Front(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def proxy(self):
+    def proxy(self) -> None:
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n) if n else None
         headers = {k: v for k, v in self.headers.items() if k.lower() in ("content-type", "origin", "host")}
@@ -116,34 +129,35 @@ class Front(BaseHTTPRequestHandler):
 
     do_POST = do_DELETE = proxy
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         if self.path.startswith("/api/"):
-            return self.proxy()
+            self.proxy()
+            return
         rel = urllib.parse.unquote(urllib.parse.urlparse(self.path).path).lstrip("/") or "index.html"
         if rel in BUILT:
-            return self.built(rel)
+            self.built(rel)
+            return
         base = SITE if rel in FROM_SITE or rel.startswith("splash/") else WWW
         path = (base / rel).resolve()
         if base.resolve() not in path.parents or not path.is_file():
-            return self.reply(404, b"", "text/plain")
+            self.reply(404, b"", "text/plain")
+            return
+        self.static(path)
+
+    def static(self, path: Path) -> None:
         data = path.read_bytes()
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        if path.suffix == ".js":  # see BUILT_TYPES
-            content_type = "text/javascript"
-        if path.suffix in (".html", ".webmanifest", ".json"):
-            content_type += "; charset=utf-8"
         modified = email.utils.formatdate(path.stat().st_mtime, usegmt=True)
         extra = [*self.common(modified), ("Accept-Ranges", "bytes")]
         code = 200
         ranges = self.headers.get("Range")
         if ranges and ranges.startswith("bytes="):
-            start, end = ranges[6:].split("-")
-            start, end = int(start or 0), int(end) if end else len(data) - 1
-            extra.append(("Content-Range", f"bytes {start}-{end}/{len(data)}"))
-            code, data = 206, data[start : end + 1]
-        self.reply(code, data, content_type, extra)
+            start, end = ranges.removeprefix("bytes=").split("-")
+            first, last = int(start or 0), int(end) if end else len(data) - 1
+            extra.append(("Content-Range", f"bytes {first}-{last}/{len(data)}"))
+            code, data = 206, data[first : last + 1]
+        self.reply(code, data, content_type(path), extra)
 
-    def common(self, modified):
+    def common(self, modified: str) -> list[tuple[str, str]]:
         return [
             ("Content-Security-Policy", csp.policy(bundle.page(str(SITE)))),
             ("X-Content-Type-Options", "nosniff"),
@@ -151,7 +165,7 @@ class Front(BaseHTTPRequestHandler):
             ("Last-Modified", modified),
         ]
 
-    def built(self, rel):
+    def built(self, rel: str) -> None:
         """index.html, app.css or app.js put together from the parts in site/. The page takes the date of the newest
         part, so that checkUpdate() notices a change in any of them."""
         parts = [SITE / "index.html", *SITE.glob("css/*.css"), *SITE.glob("js/*.js")]
@@ -162,7 +176,7 @@ class Front(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
 
-def main():
+def main() -> None:
     conf, run_cfg = prepare()
     env = {**os.environ, "BM_CONFIG": str(run_cfg), "PYTHONIOENCODING": "utf-8"}
     api = subprocess.Popen([sys.executable, "-m", "beaglemusic"], cwd=ROOT / "server", env=env)
@@ -183,7 +197,7 @@ def main():
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("Stopped.")
     finally:
         api.terminate()
 

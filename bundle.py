@@ -11,29 +11,29 @@ import os
 import sys
 
 
-def _parts(site, kind):
+def _parts(site: str, kind: str) -> list[str]:
     folder = os.path.join(site, kind)
     return [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if n.endswith("." + kind)]
 
 
-def _read(path):
+def _read(path: str) -> str:
     with open(path, encoding="utf-8", newline="") as f:
         return f.read()
 
 
-def app_css(site):
+def app_css(site: str) -> str:
     return "".join(_read(p) for p in _parts(site, "css"))
 
 
-def app_js(site):
+def app_js(site: str) -> str:
     return "(()=>{\n'use strict';\n" + "".join(_read(p) for p in _parts(site, "js")) + "})();\n"
 
 
-def version(text):
+def version(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-def page(site, css=None, js=None):
+def page(site: str, css: str | None = None, js: str | None = None) -> str:
     """index.html with the version of each file, which also changes its date: see checkUpdate()."""
     html = _read(os.path.join(site, "index.html"))
     css = app_css(site) if css is None else css
@@ -45,7 +45,7 @@ def page(site, css=None, js=None):
     return html
 
 
-def build(site, out):
+def build(site: str, out: str) -> None:
     css, js = app_css(site), app_js(site)
     for name, text in (("app.css", css), ("app.js", js), ("index.html", page(site, css, js))):
         tmp = os.path.join(out, name + ".tmp")

@@ -2,10 +2,14 @@
 
 import re
 import urllib.parse
+from collections.abc import Iterable
 
-from ..core.net import http_json
+from ..core.net import FETCH_ERRORS, http_json
+from ..core.types import JsonObject
 
 UNKNOWN_ARTIST = "Unknown artist"
+# results asked of Deezer per search
+DEEZER_HITS = 15
 LABEL_RE = re.compile(
     r"\b(records?|recordings|music|label|entertainment|productions?|official|vevo|network|media|tv|channel)\b", re.I
 )
@@ -23,36 +27,37 @@ HASHTAGS_RE = re.compile(r"(?:\s+#[^\W\d]\w*)+\s*$")
 PARTS_RE = re.compile(r"\s+[-–—|]\s*|\s*[-–—|]\s+")
 
 
-def split_dash(title):
+def split_dash(title: str | None) -> tuple[str, str] | None:
     """'Artist - Song' -> ('Artist', 'Song'), else None."""
     m = DASH_RE.match(title or "")
     return (m.group(1), m.group(2)) if m else None
 
 
-def split_artists(text, keep_labels=True):
+def split_artists(text: str, keep_labels: bool = True) -> list[str]:
     """'CircoLoco Records et Prospa' -> ['Prospa']. With keep_labels=False, a text made only of labels gives []."""
     parts = [p.strip() for p in SPLIT_RE.split(text or "") if p.strip()]
     return [p for p in parts if not LABEL_RE.search(p)] or (parts if keep_labels else [])
 
 
-def title_artists(title):
+def title_artists(title: str | None) -> list[str]:
     dash = split_dash(title)
     return split_artists(dash[0]) if dash else []
 
 
-def channel_name(meta):
+def channel_name(meta: JsonObject) -> str:
     return TOPIC_RE.sub("", meta.get("channel") or meta.get("uploader") or "").strip()
 
 
-def name_core(name):
+def name_core(name: str) -> str:
     """'DJ Iub' and 'I.U.B' -> 'iub'."""
     return re.sub(r"[\W_]+", "", re.sub(r"^\s*dj\b", "", (name or "").lower()))
 
 
-def around_name(title, name):
+def around_name(title: str | None, name: str) -> tuple[str, str, str] | None:
     """What comes before and after name when it is one of the dash-separated parts of a title, else None."""
+    title = title or ""
     core, start = name_core(name), 0
-    cuts = [m.span() for m in PARTS_RE.finditer(title or "")]
+    cuts = [m.span() for m in PARTS_RE.finditer(title)]
     if not core or not cuts:
         return None
     for i, (end, following) in enumerate([*cuts, (len(title), len(title))]):
@@ -66,7 +71,7 @@ def around_name(title, name):
     return None
 
 
-def own_channel(meta):
+def own_channel(meta: JsonObject) -> str:
     """The channel, when the title names it too: 'Some Series - I.U.B- Song' on the channel DJ Iub."""
     channel, title = channel_name(meta), meta.get("title")
     if LABEL_RE.search(channel) or not around_name(title, channel):
@@ -75,7 +80,7 @@ def own_channel(meta):
     return next((a for a in title_artists(title) if a.lower() == channel.lower()), channel)
 
 
-def pick_artist(meta):
+def pick_artist(meta: JsonObject) -> str:
     """YouTube's artist field when it names a person, then a channel that the title names too, then 'Artist - Song' in
     the title, then the channel."""
     artists = meta.get("artists") if isinstance(meta.get("artists"), list) else None
@@ -85,7 +90,7 @@ def pick_artist(meta):
     return own_channel(meta) or (title_artists(meta.get("title")) or [channel_name(meta) or UNKNOWN_ARTIST])[0]
 
 
-def clean_title(title, artist):
+def clean_title(title: str, artist: str) -> str:
     """'Prospa - Dreams (Featuring X) [Official Video]' -> 'Dreams (feat. X)'."""
     t = HASHTAGS_RE.sub("", NOISE_RE.sub("", title or "")).strip()
     around = around_name(t, artist)
@@ -99,21 +104,21 @@ def clean_title(title, artist):
     return " ".join(FEAT_RE.sub("feat. ", t).split()) or (title or "").strip()
 
 
-def title_core(title):
+def title_core(title: str | None) -> str:
     """Lower-case title without brackets, guests or punctuation, for comparisons."""
     t = re.sub(r"[\(\[].*?[\)\]]", "", title or "")
     t = re.split(r"\s(?:feat\.?|ft\.?|featuring)\s", t, flags=re.I)[0]
     return re.sub(r"[^\w]+", " ", t.lower()).strip()
 
 
-def song_core(video_title):
+def song_core(video_title: str | None) -> str:
     """'Prospa - Dreams (Featuring X) [Official Video]' -> 'dreams': recognises the same song uploaded twice."""
     t = HASHTAGS_RE.sub("", NOISE_RE.sub("", video_title or ""))
     dash = split_dash(t)
     return title_core(dash[1] if dash else t)
 
 
-def deezer_track(artist, title, duration=0, also=()):
+def deezer_track(artist: str, title: str, duration: int = 0, also: Iterable[str] = ()) -> JsonObject | None:
     """The Deezer track whose artist and title both match, as {title, artist, artist_id, album, cover_url}, or None.
     also: other accepted artist names (guests, artists listed in the video title)."""
     core = title_core(title)
@@ -122,10 +127,10 @@ def deezer_track(artist, title, duration=0, also=()):
     names = {n.strip().lower() for n in (artist,) + tuple(also) if n and n.strip()}
     try:
         d = http_json(
-            "https://api.deezer.com/search?" + urllib.parse.urlencode({"q": f"{artist} {core}", "limit": 15}),
+            "https://api.deezer.com/search?" + urllib.parse.urlencode({"q": f"{artist} {core}", "limit": DEEZER_HITS}),
             timeout=10,
         )
-    except Exception:
+    except FETCH_ERRORS:
         return None
     hits = [
         h
@@ -151,13 +156,13 @@ def deezer_track(artist, title, duration=0, also=()):
     }
 
 
-def deezer_artist(name, artist_id=None):
+def deezer_artist(name: str, artist_id: int | None = None) -> JsonObject | None:
     """By id when known; otherwise the most followed exact-name match (Deezer has many homonyms)."""
     if artist_id:
         a = http_json(f"https://api.deezer.com/artist/{int(artist_id)}", timeout=10)
         return a if a.get("id") else None
     d = http_json(
-        "https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 10}), timeout=10
+        "https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": DEEZER_HITS}), timeout=10
     )
     same = [a for a in d.get("data", []) if a.get("name", "").strip().lower() == name.strip().lower()]
     return max(same, key=lambda a: int(a.get("nb_fan") or 0)) if same else None

@@ -26,7 +26,7 @@ class NotReady(Exception):
     pass
 
 
-def target():
+def target() -> str:
     """The beaglemusic/ folder on the drive, or "" when no drive is set. Raises NotReady when it cannot be used."""
     to = (config.CFG.get("backup_to") or "").strip()
     if not to:
@@ -39,7 +39,7 @@ def target():
     return os.path.join(to, "beaglemusic")
 
 
-def _same(src, dst):
+def _same(src: str, dst: str) -> bool:
     try:
         a, b = os.stat(src), os.stat(dst)
     except OSError:
@@ -47,14 +47,14 @@ def _same(src, dst):
     return a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) <= DATE_SLACK_S
 
 
-def _copy(src, dst):
+def _copy(src: str, dst: str) -> None:
     """Copy under a temporary name, then rename: a copy cut short never passes for a good one."""
     tmp = dst + ".part"
     shutil.copy2(src, tmp)
     os.replace(tmp, dst)
 
 
-def mirror(src, dst, remove=True):
+def mirror(src: str, dst: str, remove: bool = True) -> int:
     """Make dst hold the files of src. Files gone from src are removed from dst, unless src is empty or missing:
     an empty source more likely means a problem than a library deleted on purpose. Returns the number copied."""
     os.makedirs(dst, exist_ok=True)
@@ -77,7 +77,7 @@ def mirror(src, dst, remove=True):
     return copied
 
 
-def copy_out():
+def copy_out() -> None:
     """One pass. Does nothing when backup_to is empty; records the outcome in status for the board panel."""
     try:
         dst = target()

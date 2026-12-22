@@ -4,36 +4,53 @@ import ipaddress
 import json
 import time
 import urllib.parse
+from collections.abc import Callable
+from email.message import Message
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 
 from .core import storage
 from .core.config import CFG
 from .core.errors import NoSpace, NotFound, QueueFull
 from .core.net import IMAGE_MAX_BYTES
+from .core.types import JsonObject
+from .core.units import MB
 from .music import artists, library, playlists, profiles, tracks, trash
 from .system import health, pageerrors
 from .youtube import discover, downloads, metadata, search, ytdlp
 
-ROUTES = {}
+# An answer: its JSON, or (status code, JSON) when the code is not 200
+Answer = JsonObject | tuple[int, JsonObject]
+Route = Callable[["Request"], Answer]
+
+ROUTES: dict[tuple[str, str], Route] = {}
 # Names that only resolve on a home network or a Tailscale one, so no outside site can claim them.
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".ts.net")
 
 
+JSON_MAX_BYTES = 4096
+# what is read and thrown away of a request too large, so that the phone gets the answer rather than a reset
+DISCARD_MAX_BYTES = 4 * MB
+READ_CHUNK = 64 * 1024
+NAME_MAX = 120
+SUGGEST_TERM_MIN, SUGGEST_TERM_MAX = 2, 80
+
+
 class HttpError(Exception):
-    def __init__(self, code, message):
+    def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code = code
 
 
-def route(method, path):
-    def register(fn):
+def route(method: str, path: str) -> Callable[[Route], Route]:
+    def register(fn: Route) -> Route:
         ROUTES[(method, path)] = fn
         return fn
 
     return register
 
 
-def known_host(host):
+def known_host(host: str) -> bool:
     """Whether a Host header names the board. A site that points its own domain at the board's address
     (DNS rebinding) counts as same-origin for the browser, and its domain only shows here."""
     try:
@@ -51,7 +68,7 @@ def known_host(host):
         return False
 
 
-def check_origin(headers):
+def check_origin(headers: Message) -> None:
     """Refuse requests that a browser sends on behalf of another site. Tools like curl send no Origin."""
     host, origin = headers.get("Host", ""), headers.get("Origin")
     if not known_host(host) or (origin is not None and origin.lower().partition("://")[2] != host.lower()):
@@ -59,32 +76,35 @@ def check_origin(headers):
 
 
 class Request:
-    def __init__(self, handler, url):
+    def __init__(self, handler: BaseHTTPRequestHandler, url: urllib.parse.ParseResult) -> None:
         self.handler = handler
         self.query = urllib.parse.parse_qs(url.query)
 
-    def arg(self, name, default=""):
+    def arg(self, name: str, default: str = "") -> str:
         return (self.query.get(name) or [default])[0]
 
-    def _length(self):
+    def _length(self) -> int:
         return int(self.handler.headers.get("Content-Length") or 0)
 
-    def _discard(self, n):
+    def _discard(self, n: int) -> None:
         while n > 0:
-            chunk = self.handler.rfile.read(min(65536, n))
+            chunk = self.handler.rfile.read(min(READ_CHUNK, n))
             if not chunk:
                 break
             n -= len(chunk)
         self.handler.close_connection = True
 
-    def json(self, limit=4096):
+    def json(self, limit: int = JSON_MAX_BYTES) -> JsonObject:
         n = self._length()
         if n > limit:
-            self._discard(min(n, 4 * 1048576))
+            self._discard(min(n, DISCARD_MAX_BYTES))
             raise ValueError("Request too large.")
-        return json.loads(self.handler.rfile.read(n).decode("utf-8") or "{}")
+        body = json.loads(self.handler.rfile.read(n).decode("utf-8") or "{}")
+        if not isinstance(body, dict):
+            raise ValueError("Send a JSON object.")
+        return body
 
-    def image(self):
+    def image(self) -> tuple[bytes, str]:
         """(bytes, extension) of an uploaded JPG/PNG/WebP."""
         n = self._length()
         if n <= 0 or n > IMAGE_MAX_BYTES:
@@ -97,12 +117,12 @@ class Request:
         trash.need_space()
         return data, ext
 
-    def artist(self):
+    def artist(self) -> str:
         name = self.arg("name").strip()
-        return name if 0 < len(name) <= 120 else ""
+        return name if 0 < len(name) <= NAME_MAX else ""
 
 
-def library_artist(req):
+def library_artist(req: Request) -> str:
     name = req.artist()
     if not name or name not in library.artist_names():
         raise NotFound("Artist not found in the library.")
@@ -110,29 +130,29 @@ def library_artist(req):
 
 
 @route("GET", "/api/health")
-def get_health(req):
+def get_health(req: Request) -> Answer:
     return health.report()
 
 
 @route("GET", "/api/ping")
-def get_ping(req):
+def get_ping(req: Request) -> Answer:
     return {"ok": True}
 
 
 @route("POST", "/api/page-error")
-def post_page_error(req):
+def post_page_error(req: Request) -> Answer:
     pageerrors.add(req.json())
     return {"ok": True}
 
 
 @route("DELETE", "/api/page-error")
-def delete_page_errors(req):
+def delete_page_errors(req: Request) -> Answer:
     pageerrors.clear()
     return {"ok": True}
 
 
 @route("GET", "/api/status")
-def get_status(req):
+def get_status(req: Request) -> Answer:
     ok, why, _ = ytdlp.state()
     return {
         "free_mb": storage.free_mb(),
@@ -142,48 +162,47 @@ def get_status(req):
 
 
 @route("GET", "/api/jobs")
-def get_jobs(req):
+def get_jobs(req: Request) -> Answer:
     return {"jobs": downloads.snapshot()}
 
 
 @route("GET", "/api/search")
-def get_search(req):
-    term = req.arg("q").strip()[:120]
+def get_search(req: Request) -> Answer:
+    term = req.arg("q").strip()[:NAME_MAX]
     if not term:
         raise ValueError("Empty search.")
     try:
         return {"results": search.mark_owned(search.youtube(term))}
-    except Exception as e:
+    except search.SEARCH_ERRORS as e:
         raise HttpError(502, f"YouTube search failed: {e}") from e
 
 
 @route("GET", "/api/suggest")
-def get_suggest(req):
-    term = req.arg("q").strip()[:80]
+def get_suggest(req: Request) -> Answer:
+    term = req.arg("q").strip()[:SUGGEST_TERM_MAX]
     try:
-        return {"suggestions": search.suggestions(term) if len(term) >= 2 else []}
-    except Exception:
+        return {"suggestions": search.suggestions(term) if len(term) >= SUGGEST_TERM_MIN else []}
+    except search.SEARCH_ERRORS:
+        # suggestions come while typing: without them, the search still works
         return {"suggestions": []}
 
 
 @route("GET", "/api/discover")
-def get_discover(req):
+def get_discover(req: Request) -> Answer:
     try:
         d = discover.for_profile(req.arg("id"), force=req.arg("refresh") == "1")
-    except NotFound:
-        raise
-    except Exception as e:
+    except search.SEARCH_ERRORS as e:
         raise HttpError(502, f"Could not get suggestions: {e}") from e
     search.mark_owned(d["results"])
     return d
 
 
 @route("GET", "/api/lookup")
-def get_lookup(req):
+def get_lookup(req: Request) -> Answer:
     track = library.find_track(req.arg("id"))
     if track is None:
         raise NotFound("Song not found.")
-    artist = req.arg("artist", track.get("artist", "")).strip()[:120]
+    artist = req.arg("artist", track.get("artist", "")).strip()[:NAME_MAX]
     title = req.arg("title", track.get("title", "")).strip()[:200]
     dash = metadata.split_dash(title)
     lead = metadata.split_artists(dash[0], keep_labels=False) if dash else []
@@ -196,38 +215,38 @@ def get_lookup(req):
 
 
 @route("GET", "/api/profiles")
-def get_profiles(req):
+def get_profiles(req: Request) -> Answer:
     return {"profiles": profiles.all_profiles()}
 
 
 @route("POST", "/api/profiles")
-def post_profiles(req):
+def post_profiles(req: Request) -> Answer:
     return profiles.apply(req.json())
 
 
 @route("GET", "/api/profile-data")
-def get_profile_data(req):
+def get_profile_data(req: Request) -> Answer:
     return profiles.get_data(req.arg("id"))
 
 
 @route("POST", "/api/profile-data")
-def post_profile_data(req):
+def post_profile_data(req: Request) -> Answer:
     return profiles.put_data(req.arg("id"), req.json(profiles.DATA_MAX_BYTES))
 
 
 @route("POST", "/api/add")
-def post_add(req):
+def post_add(req: Request) -> Answer:
     d = req.json()
     if d.get("source") != "youtube":
         raise ValueError("Unknown source.")
     url = str(d.get("url", "")).strip()
     if not downloads.is_youtube_url(url):
         raise ValueError("Paste a YouTube link (youtube.com or youtu.be).")
-    return 202, {"job": downloads.enqueue(url)["id"]}
+    return 202, {"job": downloads.enqueue(url).id}
 
 
 @route("POST", "/api/track")
-def post_track(req):
+def post_track(req: Request) -> Answer:
     d = req.json()
     artist_id = d.get("artist_id")
     artist_id = artist_id if isinstance(artist_id, int) and 0 < artist_id < 10**12 else None
@@ -238,7 +257,7 @@ def post_track(req):
 
 
 @route("DELETE", "/api/track")
-def delete_track(req):
+def delete_track(req: Request) -> Answer:
     entry_id = tracks.remove(req.arg("id"))
     if not entry_id:
         raise NotFound("Song not found.")
@@ -246,12 +265,12 @@ def delete_track(req):
 
 
 @route("GET", "/api/trash")
-def get_trash(req):
+def get_trash(req: Request) -> Answer:
     return {"tracks": trash.entries()}
 
 
 @route("POST", "/api/trash")
-def post_trash(req):
+def post_trash(req: Request) -> Answer:
     d = req.json()
     if d.get("action") != "restore":
         raise ValueError("Unknown action.")
@@ -259,12 +278,12 @@ def post_trash(req):
 
 
 @route("POST", "/api/playlists")
-def post_playlists(req):
+def post_playlists(req: Request) -> Answer:
     return playlists.apply(req.json())
 
 
 @route("POST", "/api/playlist-image")
-def post_playlist_image(req):
+def post_playlist_image(req: Request) -> Answer:
     pid = req.arg("id")
     if not playlists.exists(pid):
         raise NotFound("Playlist not found.")
@@ -279,7 +298,7 @@ def post_playlist_image(req):
 
 
 @route("POST", "/api/artist-image")
-def post_artist_image(req):
+def post_artist_image(req: Request) -> Answer:
     if not req.artist():
         raise ValueError("Artist name missing.")
     name = library_artist(req)
@@ -290,7 +309,7 @@ def post_artist_image(req):
 
 
 @route("DELETE", "/api/artist-image")
-def delete_artist_image(req):
+def delete_artist_image(req: Request) -> Answer:
     name = req.artist()
     if not name:
         raise ValueError("Artist name missing.")
@@ -299,7 +318,7 @@ def delete_artist_image(req):
 
 
 @route("POST", "/api/artist-photo-refresh")
-def post_artist_photo_refresh(req):
+def post_artist_photo_refresh(req: Request) -> Answer:
     name = library_artist(req)
     rel = artists.fetch_photo(name, force=True)
     if not rel:
@@ -318,16 +337,28 @@ ERROR_CODES = (
 )
 
 
+def error_answer(error: Exception, where: str) -> tuple[int, JsonObject]:
+    """The status code and message of an error: the message of a known one, a mere "Internal error." otherwise,
+    whose details go to the journal only."""
+    if isinstance(error, HttpError):
+        return error.code, {"error": str(error)}
+    code = next((c for kind, c in ERROR_CODES if isinstance(error, kind)), None)
+    if code is None:
+        print(f"{where}: {error!r}", flush=True)
+        return 500, {"error": "Internal error."}
+    return code, {"error": str(error)}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BeagleMusic/1.0"
 
-    def log_request(self, code="-", size="-"):
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         # nginx already logs every request: only errors are worth a line in the journal.
-        if str(code).isdigit() and int(code) < 400:
+        if str(code).isdigit() and int(code) < HTTPStatus.BAD_REQUEST:
             return
         super().log_request(code, size)
 
-    def send_json(self, code, obj):
+    def send_json(self, code: int, obj: JsonObject) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         try:
             self.send_response(code)
@@ -340,31 +371,25 @@ class Handler(BaseHTTPRequestHandler):
             # The phone left before the answer (page closed, screen locked). The request itself was handled.
             self.close_connection = True
 
-    def dispatch(self, method):
+    def dispatch(self, method: str) -> None:
         url = urllib.parse.urlparse(self.path)
         fn = ROUTES.get((method, url.path))
         if fn is None:
-            return self.send_json(404, {"error": "Not found."})
-        req = Request(self, url)
+            self.send_json(404, {"error": "Not found."})
+            return
         try:
             check_origin(self.headers)
-            res = fn(req)
-            code, body = res if isinstance(res, tuple) else (200, res)
-        except HttpError as e:
-            code, body = e.code, {"error": str(e)}
-        except Exception as e:
-            code = next((c for kind, c in ERROR_CODES if isinstance(e, kind)), None)
-            if code is None:
-                print(f"{method} {url.path}: {e!r}", flush=True)
-                code, e = 500, "Internal error."
-            body = {"error": str(e)}
+            answer = fn(Request(self, url))
+            code, body = answer if isinstance(answer, tuple) else (200, answer)
+        except Exception as e:  # noqa: BLE001 (any error becomes an answer: the phone must always hear back)
+            code, body = error_answer(e, f"{method} {url.path}")
         self.send_json(code, body)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         self.dispatch("GET")
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         self.dispatch("POST")
 
-    def do_DELETE(self):
+    def do_DELETE(self) -> None:
         self.dispatch("DELETE")

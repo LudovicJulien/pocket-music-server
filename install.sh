@@ -14,7 +14,7 @@ VENV=/opt/beaglemusic/venv
 
 mkdir -p "$APP" "$SITE/music" "$SITE/covers" "$SITE/thumbs" "$SITE/artists" "$SITE/playlists" "$SITE/presets" "$SITE/splash" "$APP/data" "$APP/backups"
 rm -rf "$APP/beaglemusic" "$APP/beaglemusic_api.py"
-cp -r "$HERE/server/beaglemusic" "$APP/"
+cp -R "$HERE/server/beaglemusic" "$APP/"
 find "$APP/beaglemusic" -name __pycache__ -prune -exec rm -rf {} +
 cp "$HERE/site/sw.js" "$HERE/site/manifest.webmanifest" "$HERE/site/apple-touch-icon.png" "$HERE/site/icon-192.png" "$HERE/site/icon-512.png" "$SITE/"
 cp "$HERE/site/presets/"* "$SITE/presets/"
@@ -208,7 +208,7 @@ EOF
 TLS=/etc/beaglemusic/tls
 mkdir -p "$TLS"
 chmod 755 "$TLS"
-NAME=$(echo "${BOARD_NAME:-$(hostname)}" | tr 'A-Z' 'a-z')
+NAME=$(echo "${BOARD_NAME:-$(hostname)}" | tr '[:upper:]' '[:lower:]')
 if [ ! -f "$TLS/ca.key" ]; then
   openssl req -x509 -new -nodes -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -days 3650 \
     -subj "/CN=BeagleMusic $NAME" -addext "basicConstraints=critical,CA:TRUE" \
@@ -356,7 +356,7 @@ if [ "$NETWORK" = tailscale ]; then
   echo "Open, from a device of your tailnet:  https://$TS_NAME"
   echo "Other devices are refused."
 else
-  echo "Open:  http://$(hostname | tr 'A-Z' 'a-z').local:8888"
+  echo "Open:  http://$(hostname | tr '[:upper:]' '[:lower:]').local:8888"
   echo "  or:  http://$(hostname -I | awk '{print $1}'):8888"
-  echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr 'A-Z' 'a-z').local:8443"
+  echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr '[:upper:]' '[:lower:]').local:8443"
 fi

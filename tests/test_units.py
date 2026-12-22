@@ -15,15 +15,15 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "server"), ROOT]
 
-import bundle  # noqa: E402
-import csp  # noqa: E402
-
 from beaglemusic import __main__ as main_module  # noqa: E402
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
 from beaglemusic.system import backups, health, media, offsite  # noqa: E402
 from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
+
+import bundle  # noqa: E402
+import csp  # noqa: E402
 
 
 class PagePolicyTest(unittest.TestCase):
@@ -154,6 +154,15 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(search.result("abcdefghijk", "x", "Daft Punk - Topic", 0)["artist"], "Daft Punk")
 
 
+class PacerTest(unittest.TestCase):
+    def test_requests_start_an_interval_apart(self):
+        pacer = search.Pacer(0.05)
+        pacer.wait_turn()
+        start = time.monotonic()
+        pacer.wait_turn()
+        self.assertGreaterEqual(time.monotonic() - start, 0.04)
+
+
 class SearchPriorityTest(unittest.TestCase):
     def test_a_listener_waits_for_at_most_one_background_search(self):
         order, engine, first = [], threading.Lock(), threading.Event()
@@ -165,9 +174,12 @@ class SearchPriorityTest(unittest.TestCase):
                 order.append(term)
             return []
 
-        with mock.patch.object(search, "search_ytdlp", slow), mock.patch.object(search, "pace"), mock.patch.dict(
-            config.CFG, youtube_api_key=""
-        ), mock.patch.dict(search._results, clear=True):
+        with (
+            mock.patch.object(search, "search_ytdlp", slow),
+            mock.patch.object(search, "pace"),
+            mock.patch.dict(config.CFG, youtube_api_key=""),
+            mock.patch.dict(search._results, clear=True),
+        ):
             background = [threading.Thread(target=search.youtube_background, args=(f"b{i}", 1)) for i in range(4)]
             for t in background:
                 t.start()
@@ -344,6 +356,47 @@ class SquareCoverTest(unittest.TestCase):
         self.assertFalse(any(k in dropped for k in made))
 
 
+class ErrorAnswerTest(unittest.TestCase):
+    def test_known_errors_keep_their_message_and_others_hide_it(self):
+        self.assertEqual(api.error_answer(api.HttpError(403, "No."), "x"), (403, {"error": "No."}))
+        self.assertEqual(api.error_answer(ValueError("Bad name."), "x"), (400, {"error": "Bad name."}))
+        self.assertEqual(api.error_answer(api.NotFound("Gone."), "x")[0], 404)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(api.error_answer(KeyError("secret"), "GET /api/x"), (500, {"error": "Internal error."}))
+        self.assertIn("GET /api/x: KeyError('secret')", out.getvalue())
+
+
+class DownloadQueueTest(unittest.TestCase):
+    def setUp(self):
+        patches = (
+            mock.patch.object(downloads, "jobs", []),
+            mock.patch.object(downloads, "_queue", downloads.queue.Queue()),
+            mock.patch.dict(config.CFG, yt_max_queue=2),
+        )
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_the_queue_refuses_more_than_its_cap_of_waiting_songs(self):
+        first = downloads.enqueue("https://youtu.be/a")
+        downloads.enqueue("https://youtu.be/b")
+        with self.assertRaises(downloads.QueueFull):
+            downloads.enqueue("https://youtu.be/c")
+        first.status = downloads.JobStatus.DONE
+        downloads.enqueue("https://youtu.be/c")
+        self.assertEqual(downloads._queue.qsize(), 3)
+
+    def test_the_page_gets_the_jobs_newest_first_as_json(self):
+        downloads.enqueue("https://youtu.be/a")
+        downloads.jobs[0].status = downloads.JobStatus.DONE
+        downloads.enqueue("https://youtu.be/b")
+        listed = json.loads(json.dumps(downloads.snapshot()))
+        self.assertEqual(
+            [(j["label"], j["status"]) for j in listed],
+            [("https://youtu.be/b", "queued"), ("https://youtu.be/a", "done")],
+        )
+
+
 class QuietServerTest(unittest.TestCase):
     def test_a_connection_the_browser_drops_prints_nothing(self):
         server = main_module.QuietServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
@@ -384,8 +437,9 @@ class CertificateTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.assertEqual(health._tls(), {"https_port": 8443, "tls_days": 10})
-        with mock.patch.dict(health.CFG, network="tailscale"), mock.patch(
-            "builtins.open", mock.mock_open(read_data="b.t.ts.net\n")
+        with (
+            mock.patch.dict(health.CFG, network="tailscale"),
+            mock.patch("builtins.open", mock.mock_open(read_data="b.t.ts.net\n")),
         ):
             self.assertEqual(
                 health._tls(), {"https_port": 443, "https_host": "b.t.ts.net", "tls_auto": True, "tls_days": 10}
@@ -568,8 +622,9 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(trash.entries(), [])
         shutil.rmtree(os.path.join(self.dir, "music"))
         self._deleted()
-        with mock.patch.object(storage, "has_space", side_effect=[False, True]), mock.patch.object(
-            storage, "need_space"
+        with (
+            mock.patch.object(storage, "has_space", side_effect=[False, True]),
+            mock.patch.object(storage, "need_space"),
         ):
             trash.need_space()
         self.assertEqual(trash.entries(), [])
@@ -629,7 +684,7 @@ class DiscoverTest(unittest.TestCase):
             self.video("off", "Unrelated", artist="Someone"),
             self.video("ok", "Prospa - New"),
         ]
-        self.assertEqual(list(discover.candidates("Prospa", rows, 1.0, owned, "why")), ["ok"])
+        self.assertEqual(list(discover.candidates(discover.Seed("Prospa", 1.0, "why"), rows, owned)), ["ok"])
 
     def test_added_artists_are_newest_first_without_favourites(self):
         tracks = [{"artist": a} for a in ("Old", "Fav", "New", metadata.UNKNOWN_ARTIST, "", "Old")]
@@ -641,10 +696,12 @@ class DiscoverTest(unittest.TestCase):
         saved = dict(discover._state)
         discover._state.update(cache={"p": [time.time() - age, {"results": [1], "taste": {}}, "a"]}, busy=set())
         try:
-            with mock.patch.object(profiles, "get_data"), mock.patch.object(
-                discover, "_newest", side_effect=["a", "b", "b"]
-            ), mock.patch.object(
-                discover.threading, "Thread", side_effect=lambda **k: started.append(k) or mock.Mock()
+            with (
+                mock.patch.object(profiles, "get_data"),
+                mock.patch.object(discover, "_newest", side_effect=["a", "b", "b"]),
+                mock.patch.object(
+                    discover.threading, "Thread", side_effect=lambda **k: started.append(k) or mock.Mock()
+                ),
             ):
                 self.assertFalse(discover.for_profile("p")["refreshing"])
                 for _ in range(2):
@@ -663,13 +720,27 @@ class DiscoverTest(unittest.TestCase):
         finally:
             discover._state.update(saved)
 
+    def test_a_discovery_comes_after_every_three_known_videos(self):
+        known, new = [{"id": f"k{i}"} for i in range(7)], [{"id": "n0"}, {"id": "n1"}, {"id": "n2"}]
+        mixed = [v["id"] for v in discover._interleave(known, new)]
+        self.assertEqual(mixed, ["k0", "k1", "k2", "n0", "k3", "k4", "k5", "n1", "k6", "n2"])
+
+    def test_the_artists_played_most_come_first_with_the_highest_weight(self):
+        tracks = {"1": {"artist": "Late"}}
+        with mock.patch.object(discover.random, "sample", side_effect=lambda pool, n: pool[:n]):
+            seeds = discover._seeds({"A": 4.0, "B": 2.0}, tracks)
+        self.assertEqual(
+            [(s.artist, s.weight) for s in seeds], [("A", 2.0), ("B", 1.5), ("Late", discover.ADDED_WEIGHT)]
+        )
+        self.assertEqual(seeds[2].why, "Because you added Late")
+
     def test_pick_limits_per_artist_and_long_videos(self):
         cands = {
             str(i): (10 - i, self.video(str(i), f"Prospa - {i}", duration=900 if i < 5 else 200)) for i in range(10)
         }
-        picked = discover.pick(cands, 10, 4, set(), [0])
+        picked = discover.Picker().pick(cands, 10, 4)
         self.assertEqual(len(picked), 4)
-        picked = discover.pick(cands, 10, 10, set(), [0])
+        picked = discover.Picker().pick(cands, 10, 10)
         self.assertEqual(sum(v["duration"] > discover.LONG_VIDEO_S for v in picked), discover.MAX_LONG_VIDEOS)
 
 

@@ -8,21 +8,23 @@ import time
 from datetime import date
 
 from ..core import config, storage
+from ..core.types import JsonObject
+from ..core.units import HOUR_S
 from ..music import library, profiles, trash
 
 KEEP_DAYS = 14
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def root():
+def root() -> str:
     return os.path.join(config.app_dir(), "backups")
 
 
-def days():
+def days() -> list[str]:
     return sorted(d for d in os.listdir(root()) if DAY_RE.match(d)) if os.path.isdir(root()) else []
 
 
-def backup_today():
+def backup_today() -> None:
     dst = os.path.join(root(), date.today().isoformat())
     if os.path.isdir(dst):
         return
@@ -44,7 +46,7 @@ def backup_today():
         shutil.rmtree(os.path.join(root(), old), ignore_errors=True)
 
 
-def _readable_backup(day):
+def _readable_backup(day: str) -> JsonObject | None:
     try:
         with open(os.path.join(root(), day, "library.json"), encoding="utf-8") as f:
             d = json.load(f)
@@ -53,7 +55,7 @@ def _readable_backup(day):
         return None
 
 
-def restore_if_corrupt():
+def restore_if_corrupt() -> None:
     """Set an unreadable library.json aside and restore the most recent readable backup."""
     try:
         library.load()
@@ -72,7 +74,7 @@ def restore_if_corrupt():
     print("No readable backup: library.json is left as is and every change is refused.", flush=True)
 
 
-def run_forever():
+def run_forever() -> None:
     from . import offsite  # it uses this module
 
     while True:
@@ -82,4 +84,4 @@ def run_forever():
         except OSError as e:
             print(f"Backup or trash: {e}", flush=True)
         offsite.copy_out()
-        time.sleep(6 * 3600)
+        time.sleep(6 * HOUR_S)

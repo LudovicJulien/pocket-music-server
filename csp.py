@@ -13,7 +13,7 @@ import sys
 SCRIPT_RE = re.compile(r"<script>(.*?)</script>", re.DOTALL)
 
 
-def policy(html):
+def policy(html: str) -> str:
     hashes = " ".join(
         f"'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in SCRIPT_RE.findall(html)
     )

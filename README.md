@@ -213,6 +213,8 @@ server/beaglemusic/
   core/           shared by everything else
     config.py     config.json and paths
     errors.py     exceptions that the API turns into HTTP statuses
+    types.py      JsonObject, the type of a track, a playlist or an API answer
+    units.py      MB, HOUR_S and DAY_S
     storage.py    durable JSON writes, safe paths, free space
     net.py        HTTP requests and image downloads
     watchdog.py   start-up and watchdog messages to systemd
@@ -252,14 +254,14 @@ dev.py          local development server
 ## Tests
 
 ```sh
-pip install -r requirements-dev.txt   # ruff, at the version CI uses
-sh check.sh                           # what CI runs: lint, format, shell syntax, tests, browser tests
+pip install -r requirements-dev.txt   # ruff and mypy, at the versions CI uses
+sh check.sh                           # what CI runs: lint, format, types, shell scripts, tests, browser tests
 git config core.hooksPath .githooks   # once per clone: check.sh runs before every push
 ```
 
-`check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. `E2E=0 sh check.sh` leaves the browser tests out.
+`check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. Without shellcheck installed, it only checks the shell scripts for syntax. `E2E=0 sh check.sh` leaves the browser tests out.
 
-The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. ruff is pinned because a new release can add rules that fail code that passed before; raise the version in `requirements-dev.txt` on purpose, and fix what it finds in the same commit.
+The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. ruff and mypy are pinned because a new release can add rules that fail code that passed before; raise the version in `requirements-dev.txt` on purpose, and fix what it finds in the same commit.
 
 `tests/test_api.py` starts the real service on a temporary library and drives it over HTTP. Outbound traffic goes to a dead proxy, and a local stub stands in for the YouTube API, so the tests never touch the network. `tests/test_units.py` covers the page's security policy, metadata cleanup, delayed profile writes, loudness gain, square covers, profile data validation, suggestion ranking, search priority, the trash, phones that disconnect mid-answer, the ffmpeg pause and the yt-dlp worker restart.
 

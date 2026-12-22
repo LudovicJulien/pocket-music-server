@@ -3,18 +3,19 @@ import time
 import urllib.parse
 
 from ..core import net, storage
+from ..core.types import JsonObject
 from . import artists, library, trash
 
 EDITABLE_FIELDS = {"title": 200, "artist": 120, "album": 200}
 DEEZER_HOSTS = ("dzcdn.net", "deezer.com")
 
 
-def add(entry):
+def add(entry: JsonObject) -> None:
     with library.editing() as d:
         d["tracks"] = [t for t in d["tracks"] if t.get("id") != entry["id"]] + [entry]
 
 
-def remove(track_id):
+def remove(track_id: str) -> str | None:
     """Move a track to the trash; returns its trash id, or None if there is no such track."""
     with library.editing() as d:
         index = next((i for i, t in enumerate(d["tracks"]) if t.get("id") == track_id), None)
@@ -29,7 +30,7 @@ def remove(track_id):
     return trash.put(track, index, positions)
 
 
-def fetch_cover(url, name):
+def fetch_cover(url: str, name: str) -> str:
     """Download a Deezer cover into covers/; returns its path or "" (never raises)."""
     try:
         host = (urllib.parse.urlparse(url).hostname or "").lower()
@@ -37,11 +38,11 @@ def fetch_cover(url, name):
             return ""
         image = net.fetch_image(url)
         return storage.save_bytes(f"covers/{name}-dz{int(time.time())}.{image[1]}", image[0]) if image else ""
-    except Exception:
+    except net.FETCH_ERRORS:
         return ""
 
 
-def _clean_fields(fields):
+def _clean_fields(fields: JsonObject) -> dict[str, str]:
     clean = {}
     for key, limit in EDITABLE_FIELDS.items():
         if key in fields:
@@ -52,7 +53,7 @@ def _clean_fields(fields):
     return clean
 
 
-def update(track_id, fields, cover_url="", artist_id=None):
+def update(track_id: str, fields: JsonObject, cover_url: str = "", artist_id: int | None = None) -> JsonObject | None:
     """Edit title / artist / album, and the cover when a Deezer cover_url is given. Returns the track or None."""
     clean = _clean_fields(fields)
     if not library.find_track(track_id):
