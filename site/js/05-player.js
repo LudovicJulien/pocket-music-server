@@ -1,9 +1,9 @@
 /* Playback: audio elements, preloading, lock screen, Now Playing and the queue panel. */
-const skCards = n => `<div class="sk-grid">${'<div class="sk sk-card"></div>'.repeat(n)}</div>`;
-function skel(kind) {
+const skeletonCards = n => `<div class="sk-grid">${'<div class="sk sk-card"></div>'.repeat(n)}</div>`;
+function skeleton(kind) {
   return kind === 'rows'
     ? '<div class="sk sk-r"></div>'.repeat(5)
-    : `<div class="sk sk-hero"></div><div class="sk sk-line"></div>${skCards(6)}<div class="sk sk-line"></div>${skCards(6)}`;
+    : `<div class="sk sk-hero"></div><div class="sk sk-line"></div>${skeletonCards(6)}<div class="sk sk-line"></div>${skeletonCards(6)}`;
 }
 function replay(el, cls) {
   if (!el) return;
@@ -30,8 +30,8 @@ function burst(el) {
 function toggleFav(id) {
   const was = favs.has(id);
   if (!was) {
-    const bs = np.classList.contains('open')
-      ? cur() && cur().id === id
+    const bs = nowPlaying.classList.contains('open')
+      ? currentTrack() && currentTrack().id === id
         ? [$('#nfav')]
         : []
       : $$(`[data-fav="${CSS.escape(id)}"]`);
@@ -40,11 +40,11 @@ function toggleFav(id) {
       replay(b, 'pop');
     });
   }
-  hap(was ? 'soft' : 'hard');
+  haptic(was ? 'soft' : 'hard');
   favs.has(id) ? favs.delete(id) : favs.add(id);
-  pdSave();
+  saveListening();
   $$(`[data-fav="${CSS.escape(id)}"]`).forEach(b => b.classList.toggle('on', favs.has(id)));
-  if (cur() && cur().id === id) ui();
+  if (currentTrack() && currentTrack().id === id) showTrack();
   if ((location.hash || '').startsWith('#favs')) route();
 }
 const flushAll = () => {
@@ -58,10 +58,10 @@ document.addEventListener('visibilitychange', () => {
     resync();
     checkUpdate();
     /* music may have been added from another phone meanwhile */
-    loadLib().then(ch => {
+    loadLibrary().then(ch => {
       if (ch && !/^#(add|search)/.test(location.hash)) {
         rerender();
-        ui();
+        showTrack();
       }
     });
   }
@@ -76,9 +76,9 @@ async function checkUpdate() {
   } catch (e) {
     return;
   }
-  if (!lm || Date.parse(lm) === Date.parse(document.lastModified) || sess.get('bm_upd') === lm) return;
+  if (!lm || Date.parse(lm) === Date.parse(document.lastModified) || session.get('bm_upd') === lm) return;
   const go = () => {
-    sess.set('bm_upd', lm);
+    session.set('bm_upd', lm);
     location.reload();
   }; /* one reload per version, never a loop */
   const a = document.activeElement,
@@ -87,48 +87,48 @@ async function checkUpdate() {
       document.body.classList.contains('who-open') ||
       (a && a.matches('input,textarea'));
   if (document.hidden || busy) return;
-  if (audio.paused && !xf) go();
+  if (audio.paused && !crossfade) go();
   else toast('New version available. Tap to reload', go);
 }
-let errRun = 0;
-function wire(a) {
+let failedInARow = 0;
+function listenTo(a) {
   a.addEventListener('ended', () => {
     if (a !== audio) return;
-    if (xf) {
-      xfDone();
+    if (crossfade) {
+      endCrossfade();
       return;
     }
     repeat === 2 ? ((counted = false), (audio.currentTime = 0), audio.play()) : next(true);
   });
   a.addEventListener('pause', () => {
     if (a !== audio) return;
-    doze();
-    if (xf && !audio.ended) xfCancel();
+    allowSleep();
+    if (crossfade && !audio.ended) cancelCrossfade();
     saveResume(true);
-    ui();
+    showTrack();
   });
   a.addEventListener('play', () => {
     if (a === audio) {
-      if (tone) awake();
-      ui();
+      if (keepAwakeTone) keepAwake();
+      showTrack();
     }
   });
   a.addEventListener('seeking', () => {
-    lastCT = null;
-    if (a === audio && xf) xfCancel();
+    lastPosition = null;
+    if (a === audio && crossfade) cancelCrossfade();
   });
   a.addEventListener('error', async () => {
     if (a !== audio) {
-      if (xf && a === xf.b) xfCancel();
+      if (crossfade && a === crossfade.b) cancelCrossfade();
       return;
     }
-    const c = cur();
+    const c = currentTrack();
     if (!c) return;
     /* the board may have replaced the file (volume normalised): reload the library and resume at the same position */
-    if (errRetry !== c.id) {
-      errRetry = c.id;
+    if (retryFile !== c.id) {
+      retryFile = c.id;
       const pos = a.currentTime || 0;
-      await loadLib();
+      await loadLibrary();
       const f = fileOf(c);
       if (f && !a.src.endsWith(f)) {
         a.src = f;
@@ -145,35 +145,35 @@ function wire(a) {
       }
     }
     /* the board is probably unreachable: do not run through the whole library */
-    if (++errRun >= 4) {
-      errRun = 0;
+    if (++failedInARow >= 4) {
+      failedInARow = 0;
       audio.pause();
-      ui();
+      showTrack();
       return toast('Several songs could not be played. Playback stopped.');
     }
     toast('Can’t play “' + c.title + '”');
     setTimeout(() => next(true), 800);
   });
   a.addEventListener('playing', () => {
-    if (a === audio) errRun = 0;
+    if (a === audio) failedInARow = 0;
   });
   a.addEventListener('timeupdate', () => {
     if (a !== audio) return;
-    const d = audio.duration || (cur() && cur().duration) || 0,
+    const d = audio.duration || (currentTrack() && currentTrack().duration) || 0,
       p = d ? (audio.currentTime / d) * 1000 : 0;
     if (!restoring) {
-      if (!counted && cur() && !audio.paused && audio.currentTime >= Math.min(30, (d || 60) * 0.5)) {
+      if (!counted && currentTrack() && !audio.paused && audio.currentTime >= Math.min(30, (d || 60) * 0.5)) {
         counted = true;
-        bumpPlay(cur());
+        bumpPlay(currentTrack());
       }
       saveResume(false);
     }
     const ct = audio.currentTime;
-    if (!audio.paused && lastCT != null) {
-      const dt = ct - lastCT;
+    if (!audio.paused && lastPosition != null) {
+      const dt = ct - lastPosition;
       if (dt > 0 && dt < 2.5) addListen(dt);
     }
-    lastCT = ct;
+    lastPosition = ct;
     [
       ['#seek', '#tc', '#td'],
       ['#nseek', '#ntc', '#ntd'],
@@ -184,37 +184,37 @@ function wire(a) {
         e.style.setProperty('--p', p / 10 + '%');
       }
       if (!e.dragging) {
-        $(x).textContent = fmt(audio.currentTime);
-        $(y).textContent = endT(y, d, audio.currentTime);
+        $(x).textContent = formatTime(audio.currentTime);
+        $(y).textContent = timeLabel(y, d, audio.currentTime);
       }
     });
     if (
-      xfade &&
-      !xf &&
+      crossfadeSeconds &&
+      !crossfade &&
       !audio.paused &&
       !restoring &&
       repeat !== 2 &&
       audio.duration &&
-      audio.duration > xfade * 2 + 2
+      audio.duration > crossfadeSeconds * 2 + 2
     ) {
       const rem = audio.duration - audio.currentTime;
-      if (rem <= xfade + 10) xfPrep();
-      if (rem <= xfade) xfStart();
+      if (rem <= crossfadeSeconds + 10) prepareCrossfade();
+      if (rem <= crossfadeSeconds) startCrossfade();
     }
-    if (!xf && !audio.paused && !restoring && audio.currentTime > 5) preloadNext();
+    if (!crossfade && !audio.paused && !restoring && audio.currentTime > 5) preloadNext();
   });
 }
-wire(audio);
+listenTo(audio);
 
-const nextIdx = () => (qi + 1 < queue.length ? qi + 1 : repeat === 1 && queue.length ? 0 : -1);
+const nextIndex = () => (queueIndex + 1 < queue.length ? queueIndex + 1 : repeat === 1 && queue.length ? 0 : -1);
 /* The next track is downloaded whole while the current one plays, so it starts at once even if the Wi-Fi drops.
    It is kept as a blob because iOS ignores preload on audio elements. If anything fails, the player streams as usual. */
-const PRE_MAX_S = 900; /* longer tracks would take too much memory on a phone */
-let pre = { file: '', url: '', ctl: null },
-  preOld = [];
-const srcOf = t => {
+const PRELOAD_MAX_S = 900; /* longer tracks would take too much memory on a phone */
+let preload = { file: '', url: '', ctl: null },
+  oldPreloads = [];
+const sourceOf = t => {
   const f = fileOf(t);
-  return pre.url && pre.file === f ? pre.url : f;
+  return preload.url && preload.file === f ? preload.url : f;
 };
 /* enough of the current track is loaded for the download not to slow it down */
 function buffered() {
@@ -227,25 +227,25 @@ function buffered() {
   return false;
 }
 async function preloadNext() {
-  const ni = nextIdx(),
+  const ni = nextIndex(),
     t = queue[ni];
-  if (!t || ni === qi || repeat === 2 || !((t.duration || 0) <= PRE_MAX_S)) return;
+  if (!t || ni === queueIndex || repeat === 2 || !((t.duration || 0) <= PRELOAD_MAX_S)) return;
   const file = fileOf(t);
-  if (pre.file === file || !buffered()) return;
-  if (pre.ctl) pre.ctl.abort();
-  if (pre.url) preOld.push(pre.url);
+  if (preload.file === file || !buffered()) return;
+  if (preload.ctl) preload.ctl.abort();
+  if (preload.url) oldPreloads.push(preload.url);
   /* a blob still loaded in a player is freed on a later call */
-  preOld = preOld.filter(u => {
-    if (audio.src === u || (spare && spare.src === u)) return true;
+  oldPreloads = oldPreloads.filter(u => {
+    if (audio.src === u || (spareAudio && spareAudio.src === u)) return true;
     URL.revokeObjectURL(u);
     return false;
   });
-  const p = (pre = { file, url: '', ctl: new AbortController() });
+  const p = (preload = { file, url: '', ctl: new AbortController() });
   try {
     const r = await fetch(file, { signal: p.ctl.signal, priority: 'low' });
     if (!r.ok) return;
     const b = await r.blob();
-    if (pre === p) p.url = URL.createObjectURL(b);
+    if (preload === p) p.url = URL.createObjectURL(b);
   } catch {
     // preloading was cancelled or failed: the song then plays from the network
   } finally {
@@ -253,57 +253,57 @@ async function preloadNext() {
   }
 }
 function ensureSpare() {
-  if (!spare) {
-    spare = new Audio();
-    spare.preload = 'auto';
-    wire(spare);
+  if (!spareAudio) {
+    spareAudio = new Audio();
+    spareAudio.preload = 'auto';
+    listenTo(spareAudio);
   }
-  return spare;
+  return spareAudio;
 }
-function xfPrep() {
-  const ni = nextIdx();
+function prepareCrossfade() {
+  const ni = nextIndex();
   if (ni < 0) return;
   const t = queue[ni],
     b = ensureSpare();
   if (b.dataset.tid !== t.id) {
     b.dataset.tid = t.id;
     b.volume = 0;
-    b.src = srcOf(t);
+    b.src = sourceOf(t);
     bestEffort(() => b.load());
   }
 }
-function xfStart() {
-  if (xf) return;
-  const ni = nextIdx();
+function startCrossfade() {
+  if (crossfade) return;
+  const ni = nextIndex();
   if (ni < 0) return;
-  xfPrep();
+  prepareCrossfade();
   const b = ensureSpare(),
     rem = audio.duration - audio.currentTime;
-  xf = { b, ni, dur: Math.max(1, Math.min(xfade, rem)), t0: performance.now(), timer: 0 };
+  crossfade = { b, ni, dur: Math.max(1, Math.min(crossfadeSeconds, rem)), t0: performance.now(), timer: 0 };
   b.volume = 0;
   bestEffort(() => (b.currentTime = 0));
   const pr = b.play();
-  if (pr && pr.catch) pr.catch(() => xfCancel());
-  xf.timer = setInterval(xfTick, 50);
+  if (pr && pr.catch) pr.catch(() => cancelCrossfade());
+  crossfade.timer = setInterval(crossfadeStep, 50);
 }
-function xfTick() {
-  if (!xf) return;
-  const p = Math.min(1, (performance.now() - xf.t0) / (xf.dur * 1000));
+function crossfadeStep() {
+  if (!crossfade) return;
+  const p = Math.min(1, (performance.now() - crossfade.t0) / (crossfade.dur * 1000));
   bestEffort(() => {
-    audio.volume = vol * Math.cos((p * Math.PI) / 2);
-    xf.b.volume = vol * Math.sin((p * Math.PI) / 2);
+    audio.volume = volume * Math.cos((p * Math.PI) / 2);
+    crossfade.b.volume = volume * Math.sin((p * Math.PI) / 2);
   });
-  if (p >= 1) xfDone();
+  if (p >= 1) endCrossfade();
 }
-function xfDone() {
-  if (!xf) return;
-  const b = xf.b,
-    ni = xf.ni;
-  clearInterval(xf.timer);
-  xf = null;
+function endCrossfade() {
+  if (!crossfade) return;
+  const b = crossfade.b,
+    ni = crossfade.ni;
+  clearInterval(crossfade.timer);
+  crossfade = null;
   const old = audio;
   audio = b;
-  spare = old;
+  spareAudio = old;
   bestEffort(() => {
     old.pause();
     old.removeAttribute('src');
@@ -311,54 +311,54 @@ function xfDone() {
   });
   old.dataset.tid = '';
   b.dataset.tid = '';
-  lastCT = null;
-  bestEffort(() => (b.volume = vol));
-  qi = ni;
+  lastPosition = null;
+  bestEffort(() => (b.volume = volume));
+  queueIndex = ni;
   counted = false;
-  ui();
+  showTrack();
   saveResume(true);
 }
-function xfCancel() {
-  if (!xf) return;
-  clearInterval(xf.timer);
-  const b = xf.b;
-  xf = null;
+function cancelCrossfade() {
+  if (!crossfade) return;
+  clearInterval(crossfade.timer);
+  const b = crossfade.b;
+  crossfade = null;
   bestEffort(() => {
     b.pause();
     b.removeAttribute('src');
     b.load();
   });
   b.dataset.tid = '';
-  bestEffort(() => (audio.volume = vol));
+  bestEffort(() => (audio.volume = volume));
 }
-const durOf = () => audio.duration || (cur() && cur().duration) || 0;
-/* until a restored track has loaded, the position to apply is the one in PD.resume */
+const duration = () => audio.duration || (currentTrack() && currentTrack().duration) || 0;
+/* until a restored track has loaded, the position to apply is the one in listening.resume */
 function seekTo(t) {
-  xfCancel();
-  if (restoring && PD.resume) PD.resume.t = t;
+  cancelCrossfade();
+  if (restoring && listening.resume) listening.resume.t = t;
   else audio.currentTime = t;
 }
 /* The range input alone needs its thumb to be grabbed on iOS: follow the finger anywhere on the bar, seek on release. */
-function scrub(sel, tsel) {
+function watchScrubber(sel, tsel) {
   const e = $(sel),
     box = e.parentNode;
   let on = false;
   const show = v => {
     e.value = v;
     e.style.setProperty('--p', v / 10 + '%');
-    $(tsel).textContent = fmt((v / 1000) * durOf());
-    if (sel === '#nseek') $('#ntd').textContent = endT('#ntd', durOf(), (v / 1000) * durOf());
+    $(tsel).textContent = formatTime((v / 1000) * duration());
+    if (sel === '#nseek') $('#ntd').textContent = timeLabel('#ntd', duration(), (v / 1000) * duration());
   };
   const at = x => {
     const r = e.getBoundingClientRect();
     show(Math.max(0, Math.min(1, (x - r.left) / r.width)) * 1000);
   };
   box.addEventListener('pointerdown', ev => {
-    if (!cur() || !durOf() || !ev.isPrimary || ev.button > 0) return;
+    if (!currentTrack() || !duration() || !ev.isPrimary || ev.button > 0) return;
     on = e.dragging = true;
     box.classList.add('scrub');
     bestEffort(() => box.setPointerCapture(ev.pointerId));
-    hap('soft');
+    haptic('soft');
     at(ev.clientX);
   });
   box.addEventListener('pointermove', ev => {
@@ -368,7 +368,7 @@ function scrub(sel, tsel) {
     if (!on) return;
     on = e.dragging = false;
     box.classList.remove('scrub');
-    if (ok) seekTo((e.value / 1000) * durOf());
+    if (ok) seekTo((e.value / 1000) * duration());
   };
   box.addEventListener('pointerup', ev => {
     if (ev.isPrimary) end(true);
@@ -377,73 +377,73 @@ function scrub(sel, tsel) {
   /* keyboard */
   e.addEventListener('input', () => {
     show(+e.value);
-    seekTo((e.value / 1000) * durOf());
+    seekTo((e.value / 1000) * duration());
   });
 }
-scrub('#seek', '#tc');
-scrub('#nseek', '#ntc');
-const VOLS = ['#vol', '#nvol'];
-function volUi() {
-  VOLS.forEach(s => {
+watchScrubber('#seek', '#tc');
+watchScrubber('#nseek', '#ntc');
+const VOLUME_SLIDERS = ['#vol', '#nvol'];
+function showVolume() {
+  VOLUME_SLIDERS.forEach(s => {
     const e = $(s);
-    e.value = vol;
-    e.style.setProperty('--p', vol * 100 + '%');
+    e.value = volume;
+    e.style.setProperty('--p', volume * 100 + '%');
   });
 }
-VOLS.forEach(s =>
+VOLUME_SLIDERS.forEach(s =>
   $(s).addEventListener('input', e => {
-    vol = +e.target.value;
-    if (!xf) {
-      bestEffort(() => (audio.volume = vol));
+    volume = +e.target.value;
+    if (!crossfade) {
+      bestEffort(() => (audio.volume = volume));
     }
-    volUi();
-    store.set('vol', vol);
+    showVolume();
+    store.set('vol', volume);
   }),
 );
 {
-  bestEffort(() => (audio.volume = vol));
-  volUi();
+  bestEffort(() => (audio.volume = volume));
+  showVolume();
 }
 
-const MQ_SPEED = 28; /* px per second */
-const mqRO = window.ResizeObserver ? new ResizeObserver(es => es.forEach(e => mqFit(e.target))) : null;
-function mqFit(el) {
+const MARQUEE_SPEED = 28; /* px per second */
+const marqueeObserver = window.ResizeObserver ? new ResizeObserver(es => es.forEach(e => fitMarquee(e.target))) : null;
+function fitMarquee(el) {
   const i = el.firstElementChild;
   if (!i) return;
   el.classList.remove('mq-on');
   const d = i.offsetWidth - el.clientWidth;
   if (d > 2 && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
     el.style.setProperty('--mqd', -(d + 22) + 'px');
-    el.style.setProperty('--mqt', Math.max(6, (d + 22) / MQ_SPEED / 0.72).toFixed(1) + 's');
+    el.style.setProperty('--mqt', Math.max(6, (d + 22) / MARQUEE_SPEED / 0.72).toFixed(1) + 's');
     el.classList.add('mq-on');
   }
 }
-function mqSet(sel, text) {
+function setMarquee(sel, text) {
   const el = $(sel);
   if (!el) return;
   if (el.dataset.v === text && el.firstElementChild) return;
   el.dataset.v = text;
   el.innerHTML = '<span class="mq-in"></span>';
   el.firstElementChild.textContent = text;
-  if (mqRO && !el.dataset.ro) {
+  if (marqueeObserver && !el.dataset.ro) {
     el.dataset.ro = 1;
-    mqRO.observe(el);
+    marqueeObserver.observe(el);
   }
-  requestAnimationFrame(() => mqFit(el));
+  requestAnimationFrame(() => fitMarquee(el));
 }
 
 let themeOn = store.get('theme', true),
   lastTint = null;
-const _c2 = document.createElement('canvas');
-_c2.width = _c2.height = 1;
-const _x2 = _c2.getContext('2d', { willReadFrequently: true });
+const colorCanvas = document.createElement('canvas');
+colorCanvas.width = colorCanvas.height = 1;
+const colorContext = colorCanvas.getContext('2d', { willReadFrequently: true });
 function rgbOf(col) {
   try {
-    _x2.clearRect(0, 0, 1, 1);
-    _x2.fillStyle = '#000';
-    _x2.fillStyle = col;
-    _x2.fillRect(0, 0, 1, 1);
-    const d = _x2.getImageData(0, 0, 1, 1).data;
+    colorContext.clearRect(0, 0, 1, 1);
+    colorContext.fillStyle = '#000';
+    colorContext.fillStyle = col;
+    colorContext.fillRect(0, 0, 1, 1);
+    const d = colorContext.getImageData(0, 0, 1, 1).data;
     return [d[0], d[1], d[2]];
   } catch (e) {
     return [255, 15, 51];
@@ -493,7 +493,7 @@ function applyTheme(col) {
   }
 }
 
-function npSwap() {
+function swapNowPlaying() {
   ['#ncv', '.np-meta'].forEach(sel => {
     const e = $(sel);
     if (!e) return;
@@ -502,20 +502,20 @@ function npSwap() {
     e.classList.add('swap');
   });
 }
-function ui() {
-  const t = cur(),
+function showTrack() {
+  const t = currentTrack(),
     pl = !audio.paused && !!t;
   document.body.classList.toggle('is-playing', pl);
-  const icon = pl ? ic.pause : ic.play;
+  const icon = pl ? icons.pause : icons.play;
   $('#play').innerHTML = icon;
   $('#nplay').innerHTML = icon;
-  if (ui.pl !== undefined && ui.pl !== pl) ['#play', '#nplay'].forEach(s => replay($(s), 'pp'));
-  ui.pl = pl;
+  if (showTrack.pl !== undefined && showTrack.pl !== pl) ['#play', '#nplay'].forEach(s => replay($(s), 'pp'));
+  showTrack.pl = pl;
   $('#pcv').innerHTML = t
-    ? cv(t, '', 'thumb')
-    : `<div class="cv" style="width:50px;background:#2c2c2e"><span>${ic.note}</span></div>`;
-  mqSet('#pt', t ? t.title : 'Nothing playing');
-  mqSet('#pa', t ? t.artist : ' ');
+    ? coverHtml(t, '', 'thumb')
+    : `<div class="cv" style="width:50px;background:#2c2c2e"><span>${icons.note}</span></div>`;
+  setMarquee('#pt', t ? t.title : 'Nothing playing');
+  setMarquee('#pa', t ? t.artist : ' ');
   ['#shuf', '#nshuf'].forEach(s => {
     $(s).classList.toggle('on', shuffle);
   });
@@ -526,26 +526,26 @@ function ui() {
   }
   ['#rep', '#nrep'].forEach(s => {
     $(s).classList.toggle('on', repeat > 0);
-    $(s).innerHTML = repeat === 2 ? ic.rep1 : ic.rep;
+    $(s).innerHTML = repeat === 2 ? icons.rep1 : icons.rep;
   });
   if (t) {
     if ($('#ncv').dataset.id !== t.id) {
-      $('#ncv').innerHTML = cv(t).replace(' loading="lazy"', '');
+      $('#ncv').innerHTML = coverHtml(t).replace(' loading="lazy"', '');
       $('#ncv').dataset.id = t.id;
     }
-    if (npSwap.id !== t.id) {
-      const first = npSwap.id == null;
-      npSwap.id = t.id;
-      if (!first) npSwap();
+    if (swapNowPlaying.id !== t.id) {
+      const first = swapNowPlaying.id == null;
+      swapNowPlaying.id = t.id;
+      if (!first) swapNowPlaying();
     }
-    mqSet('#nt', t.title);
-    mqSet('#na', t.artist);
-    $('#nfav').innerHTML = ic.heart;
+    setMarquee('#nt', t.title);
+    setMarquee('#na', t.artist);
+    $('#nfav').innerHTML = icons.heart;
     $('#nfav').classList.toggle('on', favs.has(t.id));
     $('#nfav svg').style.fill = favs.has(t.id) ? 'currentColor' : 'none';
     tintFor(t).then(c => {
-      if (cur() === t) {
-        $('#np').style.setProperty('--npc', dim(c, 88));
+      if (currentTrack() === t) {
+        $('#np').style.setProperty('--npc', darkened(c, 88));
         applyTheme(c);
       }
     });
@@ -556,57 +556,57 @@ function ui() {
 }
 /* where the queue comes from: a playlist, the whole library, or the album or artist most of it belongs to */
 function queueFrom() {
-  const n = base.length;
+  const n = listOrder.length;
   if (!n) return '';
-  const ids = new Set(base.map(t => t.id));
+  const ids = new Set(listOrder.map(t => t.id));
   const p = playlists.find(p => p.tracks && p.tracks.length === n && p.tracks.every(id => ids.has(id)));
   if (p) return p.name;
-  if (n > 1 && n === lib.length) return 'your library';
+  if (n > 1 && n === tracks.length) return 'your library';
   for (const [key, name] of [
     [albumKey, t => t.album || t.title],
     [t => t.artist || '', t => t.artist],
   ]) {
     const m = new Map();
-    base.forEach(t => m.set(key(t), (m.get(key(t)) || 0) + 1));
-    const t = base.find(t => m.get(key(t)) > n / 2);
+    listOrder.forEach(t => m.set(key(t), (m.get(key(t)) || 0) + 1));
+    const t = listOrder.find(t => m.get(key(t)) > n / 2);
     if (t) return name(t) || '';
   }
   return '';
 }
 /* only what comes next: the current song is in the header, and Previous goes back */
 function renderQueue() {
-  topUp();
+  topUpQueue();
   const q = $('#qpanel'),
     from = queueFrom(),
     at = autoAt(),
-    only = at === qi + 1 && at < queue.length,
+    only = at === queueIndex + 1 && at < queue.length,
     SIM = 'Similar songs from your library';
   $('#qtitle').textContent = only ? 'Autoplay' : 'Continue Listening';
   $('#qfrom').textContent = only ? SIM : from ? 'From ' + from : '';
-  if (qi + 1 >= queue.length) {
+  if (queueIndex + 1 >= queue.length) {
     q.innerHTML = `<p class="note" style="margin:0">${queue.length ? (repeat === 1 ? 'The queue starts again after this song.' : 'This is the last song.') : 'Nothing here yet.'}</p>`;
     return;
   }
   q.innerHTML = queue
-    .slice(qi + 1)
+    .slice(queueIndex + 1)
     .map(
       (t, i) =>
-        `${!only && qi + 1 + i === at ? `<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>` : ''}<div class="qi" data-qi="${qi + 1 + i}" role="button" tabindex="0">${cv(t, '', 'thumb')}<div class="qt"><div class="t">${esc(t.title)}</div><div class="a">${esc(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${ic.grip}</span></div>`,
+        `${!only && queueIndex + 1 + i === at ? `<div class="qh"><h3>Autoplay</h3><p>${SIM}</p></div>` : ''}<div class="qi" data-qi="${queueIndex + 1 + i}" role="button" tabindex="0">${coverHtml(t, '', 'thumb')}<div class="qt"><div class="t">${escapeHtml(t.title)}</div><div class="a">${escapeHtml(t.artist)}</div></div><span class="grip" data-grip role="img" aria-label="Drag to move">${icons.grip}</span></div>`,
     )
     .join('');
 }
 function dropQueue(from, to) {
-  const c = cur(),
+  const c = currentTrack(),
     [m] = queue.splice(from, 1);
   queue.splice(to, 0, m);
-  qi = c ? queue.indexOf(c) : qi;
+  queueIndex = c ? queue.indexOf(c) : queueIndex;
   /* an added song moved among the chosen ones becomes one of them */
   let own = queue.length - 1;
-  while (own > qi && autoIds.has(queue[own].id)) own--;
-  queue.slice(qi + 1, own + 1).forEach(t => {
-    if (autoIds.delete(t.id)) base.push(t);
+  while (own > queueIndex && autoIds.has(queue[own].id)) own--;
+  queue.slice(queueIndex + 1, own + 1).forEach(t => {
+    if (autoIds.delete(t.id)) listOrder.push(t);
   });
-  if (!shuffle) base = queue.filter(t => !autoIds.has(t.id));
+  if (!shuffle) listOrder = queue.filter(t => !autoIds.has(t.id));
   renderQueue();
   saveResume(true);
 }
@@ -614,52 +614,52 @@ function dropQueue(from, to) {
    In a home-screen app that is not enough: once paused, the app loses the right to make sound until it is opened, and Play gives
    a song that does not move (WebKit bug 243258). A Web Audio tone, too low and too faint to hear, keeps that right during a
    pause, for AWAKE_MAX at most. It has to be Web Audio: the lock screen would show a second audio element as playing. */
-if (IOS) bestEffort(() => (navigator.audioSession.type = 'playback'));
+if (IS_IOS) bestEffort(() => (navigator.audioSession.type = 'playback'));
 const AWAKE_MAX = 18e5,
-  PINNED = IOS && navigator.standalone === true;
-let tone = null,
-  toneT = 0;
+  IS_HOME_SCREEN_APP = IS_IOS && navigator.standalone === true;
+let keepAwakeTone = null,
+  toneTimer = 0;
 /* called from a tap the first time, which iOS requires */
-function awake() {
-  if (!PINNED) return;
-  clearTimeout(toneT);
+function keepAwake() {
+  if (!IS_HOME_SCREEN_APP) return;
+  clearTimeout(toneTimer);
   bestEffort(() => {
-    if (!tone) {
-      tone = new AudioContext();
-      const o = tone.createOscillator(),
-        g = tone.createGain();
+    if (!keepAwakeTone) {
+      keepAwakeTone = new AudioContext();
+      const o = keepAwakeTone.createOscillator(),
+        g = keepAwakeTone.createGain();
       o.frequency.value = 30;
       g.gain.value = 0.0008;
-      o.connect(g).connect(tone.destination);
+      o.connect(g).connect(keepAwakeTone.destination);
       o.start();
     }
-    if (tone.state !== 'running') tone.resume().catch(() => {});
+    if (keepAwakeTone.state !== 'running') keepAwakeTone.resume().catch(() => {});
   });
 }
-function doze() {
-  if (!tone) return;
-  clearTimeout(toneT);
-  toneT = setTimeout(() => {
-    if (audio.paused) tone.suspend().catch(() => {});
+function allowSleep() {
+  if (!keepAwakeTone) return;
+  clearTimeout(toneTimer);
+  toneTimer = setTimeout(() => {
+    if (audio.paused) keepAwakeTone.suspend().catch(() => {});
   }, AWAKE_MAX);
 }
 /* a song started without a tap, or interrupted by a call: the next tap puts it right */
-if (PINNED)
+if (IS_HOME_SCREEN_APP)
   document.addEventListener(
     'click',
     () => {
-      if (!audio.paused && (!tone || tone.state !== 'running')) awake();
+      if (!audio.paused && (!keepAwakeTone || keepAwakeTone.state !== 'running')) keepAwake();
     },
     true,
   );
 function resume() {
-  if (!cur()) return;
-  awake();
+  if (!currentTrack()) return;
+  keepAwake();
   audio.play().catch(() => {});
 }
 function mediaSession() {
   if (!('mediaSession' in navigator)) return;
-  const t = cur();
+  const t = currentTrack();
   if (!t) return;
   bestEffort(() => {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -669,7 +669,7 @@ function mediaSession() {
       artwork: t.cover ? [{ src: new URL(t.cover, location.href).href, sizes: '512x512' }] : [],
     });
     navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
-    if (!IOS) {
+    if (!IS_IOS) {
       navigator.mediaSession.setActionHandler('play', resume);
       navigator.mediaSession.setActionHandler('pause', () => audio.pause());
     }
@@ -681,148 +681,148 @@ function mediaSession() {
   });
 }
 
-const bind = (id, fn) => $(id).addEventListener('click', fn);
-$('#shuf').innerHTML = ic.shuf;
-$('#nshuf').innerHTML = ic.shuf;
-$('#prev').innerHTML = $('#nprev').innerHTML = ic.rw;
-$('#next').innerHTML = $('#nnext').innerHTML = ic.ff;
-$('#xfbtn').innerHTML = ic.xf;
-$('#np-xf').innerHTML = ic.xf;
-if (!VOLOK) {
+const onClick = (id, fn) => $(id).addEventListener('click', fn);
+$('#shuf').innerHTML = icons.shuf;
+$('#nshuf').innerHTML = icons.shuf;
+$('#prev').innerHTML = $('#nprev').innerHTML = icons.rw;
+$('#next').innerHTML = $('#nnext').innerHTML = icons.ff;
+$('#xfbtn').innerHTML = icons.xf;
+$('#np-xf').innerHTML = icons.xf;
+if (!CAN_SET_VOLUME) {
   $('#xfbtn').style.display = 'none';
   $('#np-xf').style.display = 'none';
 }
-$('#qbtn').innerHTML = ic.queue;
-$('#np-q').innerHTML = ic.ql;
-$('#vic').innerHTML = $('#nvh').innerHTML = ic.vol;
-$('#nvl').innerHTML = ic.volL;
-$('#np-air').innerHTML = ic.air;
+$('#qbtn').innerHTML = icons.queue;
+$('#np-q').innerHTML = icons.ql;
+$('#vic').innerHTML = $('#nvh').innerHTML = icons.vol;
+$('#nvl').innerHTML = icons.volL;
+$('#np-air').innerHTML = icons.air;
 /* iOS keeps the volume to its own buttons: a slider would do nothing there */
-$('#nvolr').hidden = !VOLOK;
-if (!VOLOK) $('#nvolr').style.display = 'none';
+$('#nvolr').hidden = !CAN_SET_VOLUME;
+if (!CAN_SET_VOLUME) $('#nvolr').style.display = 'none';
 /* the system's list of speakers, Safari only */
 if (typeof audio.webkitShowPlaybackTargetPicker === 'function')
   $('#np-air').onclick = () => audio.webkitShowPlaybackTargetPicker();
 else $('#np-air').style.display = 'none';
-$('#nfav').innerHTML = ic.heart;
-$('#nmore').innerHTML = ic.more;
-['#play', '#nplay'].forEach(s => bind(s, toggle));
-['#prev', '#nprev'].forEach(s => bind(s, prev));
-['#next', '#nnext'].forEach(s => bind(s, () => next(false)));
-['#shuf', '#nshuf'].forEach(s => bind(s, () => setShuffle(!shuffle)));
+$('#nfav').innerHTML = icons.heart;
+$('#nmore').innerHTML = icons.more;
+['#play', '#nplay'].forEach(s => onClick(s, togglePlay));
+['#prev', '#nprev'].forEach(s => onClick(s, prev));
+['#next', '#nnext'].forEach(s => onClick(s, () => next(false)));
+['#shuf', '#nshuf'].forEach(s => onClick(s, () => setShuffle(!shuffle)));
 ['#rep', '#nrep'].forEach(s =>
-  bind(s, () => {
+  onClick(s, () => {
     repeat = (repeat + 1) % 3;
     if (repeat) dropAuto();
-    ui();
+    showTrack();
   }),
 );
-bind('#ninf', () => setEndless(!endless || repeat > 0));
-$('#ninf').innerHTML = ic.inf;
-bind('#nfav', () => {
-  if (cur()) toggleFav(cur().id);
+onClick('#ninf', () => setEndless(!endless || repeat > 0));
+$('#ninf').innerHTML = icons.inf;
+onClick('#nfav', () => {
+  if (currentTrack()) toggleFav(currentTrack().id);
 });
-['#xfbtn', '#np-xf'].forEach(sel => bind(sel, () => xfMenu($(sel))));
-xfUi();
-bind('#nmore', () => {
-  if (cur()) openMenu(cur().id, $('#nmore').getBoundingClientRect(), {});
+['#xfbtn', '#np-xf'].forEach(sel => onClick(sel, () => crossfadeMenu($(sel))));
+showCrossfade();
+onClick('#nmore', () => {
+  if (currentTrack()) openMenu(currentTrack().id, $('#nmore').getBoundingClientRect(), {});
 });
-const np = $('#np'),
-  nfly = $('#nfly'),
-  shade = $('#npshade');
+const nowPlaying = $('#np'),
+  flyingCover = $('#nfly'),
+  nowPlayingShade = $('#npshade');
 
 /* The sheet has one position, p: 0 is the mini player, 1 the full screen. The sheet slides, the cover travels between
    its small and large places, the page darkens. All three are linear in p, so a finger can hold the sheet anywhere,
    and the same easing on three transform or opacity animations keeps them together without any work per frame. */
-const NP = { p: 0, h: 1, x: 0, y: 0, k: 1, cover: false, anims: [], flip: [] };
-function npStill() {
-  NP.flip.forEach(a => a.cancel());
-  NP.flip = [];
+const sheet = { p: 0, h: 1, x: 0, y: 0, k: 1, cover: false, anims: [], flip: [] };
+function stopSheet() {
+  sheet.flip.forEach(a => a.cancel());
+  sheet.flip = [];
 }
-const npPose = p => [
-  [np, { transform: `translateY(${(1 - p) * NP.h}px)` }],
+const sheetPose = p => [
+  [nowPlaying, { transform: `translateY(${(1 - p) * sheet.h}px)` }],
   [
-    nfly,
+    flyingCover,
     {
-      transform: NP.cover
-        ? `translate(${(1 - p) * NP.x}px,${(1 - p) * NP.y}px) scale(${NP.k + (1 - NP.k) * p})`
+      transform: sheet.cover
+        ? `translate(${(1 - p) * sheet.x}px,${(1 - p) * sheet.y}px) scale(${sheet.k + (1 - sheet.k) * p})`
         : 'none',
     },
   ],
-  [shade, { opacity: String(p * 0.6) }],
+  [nowPlayingShade, { opacity: String(p * 0.6) }],
 ];
-function npDraw(p) {
-  NP.p = p = Math.max(0, Math.min(1, p));
-  npPose(p).forEach(([e, st]) => Object.assign(e.style, st));
+function drawSheet(p) {
+  sheet.p = p = Math.max(0, Math.min(1, p));
+  sheetPose(p).forEach(([e, st]) => Object.assign(e.style, st));
 }
 /* stop where the sheet is now, and measure both covers */
-function npGrab() {
-  npStill();
-  if (NP.anims.length) {
-    NP.p = Math.max(0, Math.min(1, 1 - new DOMMatrix(getComputedStyle(np).transform).m42 / NP.h));
-    NP.anims.forEach(a => a.cancel());
-    NP.anims = [];
+function grabSheet() {
+  stopSheet();
+  if (sheet.anims.length) {
+    sheet.p = Math.max(0, Math.min(1, 1 - new DOMMatrix(getComputedStyle(nowPlaying).transform).m42 / sheet.h));
+    sheet.anims.forEach(a => a.cancel());
+    sheet.anims = [];
   }
-  np.classList.add('moving');
-  shade.classList.add('on');
-  np.style.transform = nfly.style.transform = 'none';
+  nowPlaying.classList.add('moving');
+  nowPlayingShade.classList.add('on');
+  nowPlaying.style.transform = flyingCover.style.transform = 'none';
   const a = $('#pcv .cv'),
     b = $('#ncv .cv'),
     A = a && a.getBoundingClientRect(),
     B = b && b.getBoundingClientRect();
-  NP.h = np.offsetHeight || 1;
-  NP.cover = !!(A && B && A.width && B.width);
-  np.classList.toggle('cover', NP.cover);
-  if (NP.cover) {
-    NP.k = A.width / B.width;
-    NP.x = A.left + A.width / 2 - B.left - B.width / 2;
-    NP.y = A.top + A.height / 2 - B.top - B.height / 2 - NP.h;
+  sheet.h = nowPlaying.offsetHeight || 1;
+  sheet.cover = !!(A && B && A.width && B.width);
+  nowPlaying.classList.toggle('cover', sheet.cover);
+  if (sheet.cover) {
+    sheet.k = A.width / B.width;
+    sheet.x = A.left + A.width / 2 - B.left - B.width / 2;
+    sheet.y = A.top + A.height / 2 - B.top - B.height / 2 - sheet.h;
   }
-  npDraw(NP.p);
-  return NP.p;
+  drawSheet(sheet.p);
+  return sheet.p;
 }
-function npRest(p) {
-  NP.anims.forEach(a => a.cancel());
-  NP.anims = [];
-  NP.p = p;
-  np.classList.remove('moving', 'cover');
-  shade.classList.remove('on');
-  [np, nfly].forEach(e => (e.style.transform = ''));
-  shade.style.opacity = p ? '.6' : '';
+function restSheet(p) {
+  sheet.anims.forEach(a => a.cancel());
+  sheet.anims = [];
+  sheet.p = p;
+  nowPlaying.classList.remove('moving', 'cover');
+  nowPlayingShade.classList.remove('on');
+  [nowPlaying, flyingCover].forEach(e => (e.style.transform = ''));
+  nowPlayingShade.style.opacity = p ? '.6' : '';
 }
-function npGlide(to) {
-  const from = npGrab();
-  np.classList.toggle('open', !!to);
+function glideSheet(to) {
+  const from = grabSheet();
+  nowPlaying.classList.toggle('open', !!to);
   if (from === to || matchMedia('(prefers-reduced-motion:reduce)').matches) {
-    npRest(to);
+    restSheet(to);
     return;
   }
-  const end = npPose(to),
+  const end = sheetPose(to),
     duration = (to ? 440 : 380) * (0.55 + 0.45 * Math.abs(to - from));
-  NP.anims = npPose(from).map(([e, st], i) =>
+  sheet.anims = sheetPose(from).map(([e, st], i) =>
     e.animate([st, end[i][1]], { duration, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'both' }),
   );
-  NP.anims[0].onfinish = () => npRest(to);
+  sheet.anims[0].onfinish = () => restSheet(to);
 }
 /* the cover and the title travel between the two layouts, the rest fades in */
-function npQueue(on) {
-  if (np.classList.contains('q') === on) return;
+function showQueuePanel(on) {
+  if (nowPlaying.classList.contains('q') === on) return;
   const move = [$('#ncv .cv'), $('.np-meta')].filter(Boolean),
     was = move.map(e => e.getBoundingClientRect());
-  npStill();
-  np.classList.toggle('q', on);
+  stopSheet();
+  nowPlaying.classList.toggle('q', on);
   $('#np-q').classList.toggle('on', on);
   if (on) $('#qpanel').scrollTop = 0;
   if (
-    !np.classList.contains('open') ||
-    np.classList.contains('moving') ||
-    !MQ.matches ||
+    !nowPlaying.classList.contains('open') ||
+    nowPlaying.classList.contains('moving') ||
+    !PHONE.matches ||
     matchMedia('(prefers-reduced-motion:reduce)').matches
   )
     return;
   const opt = { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)' };
-  NP.flip = [
-    [nfly, 0],
+  sheet.flip = [
+    [flyingCover, 0],
     [move[1], 1],
   ].map(([e, i]) => {
     const a = was[i],
@@ -833,7 +833,7 @@ function npQueue(on) {
     return e.animate([{ transform: `translate(${x}px,${y}px) scale(${k})` }, { transform: 'none' }], opt);
   });
   if (on)
-    NP.flip.push(
+    sheet.flip.push(
       $('.npq').animate(
         [
           { opacity: 0, transform: 'translateY(28px)' },
@@ -843,29 +843,29 @@ function npQueue(on) {
       ),
     );
 }
-function npSet(open, q) {
-  if (np.classList.contains('open') === !!open) return;
-  if (open) npQueue(!!q);
-  npGlide(open ? 1 : 0);
+function setNowPlaying(open, q) {
+  if (nowPlaying.classList.contains('open') === !!open) return;
+  if (open) showQueuePanel(!!q);
+  glideSheet(open ? 1 : 0);
   $(open ? '#close-np' : '#open-np').focus({ preventScroll: true });
 }
-function openNp(q) {
-  if (cur()) npSet(true, q);
+function openNowPlaying(q) {
+  if (currentTrack()) setNowPlaying(true, q);
 }
 
-bind('#open-np', () => openNp());
+onClick('#open-np', () => openNowPlaying());
 $('#open-np').addEventListener('keydown', e => {
   if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
     e.preventDefault();
-    openNp();
+    openNowPlaying();
   }
 });
 ['#pa', '#na'].forEach(s => {
   const el = $(s);
   const go = e => {
     e.stopPropagation();
-    if (!cur()) return;
-    openMenu(cur().id, el.getBoundingClientRect(), { nav: true });
+    if (!currentTrack()) return;
+    openMenu(currentTrack().id, el.getBoundingClientRect(), { nav: true });
   };
   el.addEventListener('click', go);
   el.addEventListener('keydown', e => {
@@ -875,15 +875,15 @@ $('#open-np').addEventListener('keydown', e => {
     }
   });
 });
-bind('#qbtn', () => openNp(true));
-bind('#np-q', () => npQueue(!np.classList.contains('q')));
-bind('#close-np', () => npSet(false));
+onClick('#qbtn', () => openNowPlaying(true));
+onClick('#np-q', () => showQueuePanel(!nowPlaying.classList.contains('q')));
+onClick('#close-np', () => setNowPlaying(false));
 $('#qpanel').addEventListener('click', e => {
   if (e.target.closest('[data-grip]')) return;
   const b = e.target.closest('[data-qi]');
   if (b) {
-    qi = +b.dataset.qi;
-    playTrack(cur());
+    queueIndex = +b.dataset.qi;
+    playTrack(currentTrack());
   }
 });
 $('#qpanel').addEventListener('keydown', e => {
@@ -904,7 +904,7 @@ function sortable(root, itemSel, scroller, onDrop) {
     if (items.length < 2) return;
     e.preventDefault();
     e.stopPropagation();
-    hap('soft');
+    haptic('soft');
     const sr = () => scroller.getBoundingClientRect(),
       tops = items.map(i => i.getBoundingClientRect().top - sr().top + scroller.scrollTop),
       hs = items.map(i => i.getBoundingClientRect().height),
@@ -970,7 +970,7 @@ function sortable(root, itemSel, scroller, onDrop) {
         });
         root.classList.remove('sorting');
         if (!cancel && dest !== from) {
-          hap();
+          haptic();
           onDrop(from, dest);
         }
       }, 150);
@@ -985,20 +985,20 @@ function sortable(root, itemSel, scroller, onDrop) {
     raf = requestAnimationFrame(tick);
   });
 }
-sortable($('#qpanel'), '.qi', $('#qpanel'), (f, t) => dropQueue(f + qi + 1, t + qi + 1));
+sortable($('#qpanel'), '.qi', $('#qpanel'), (f, t) => dropQueue(f + queueIndex + 1, t + queueIndex + 1));
 
-function modal(o) {
+function openModal(o) {
   return new Promise(resolve => {
     const w = document.createElement('div');
     w.className = 'mdl';
-    w.innerHTML = `<div class="mdl-bg"></div><div class="mdl-box${o.danger ? ' danger' : ''}" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">${o.icon ? `<div class="mdl-ic">${o.icon}</div>` : ''}<h3>${esc(o.title)}</h3><div class="mdl-body">${o.html || ''}</div><div class="mdl-err" role="alert"></div><div class="mdl-act">${(o.actions || []).map((a, i) => `<button type="button" class="btn ${a.cls || ''}" data-ma="${i}"${a.focus ? ' autofocus' : ''}>${esc(a.label)}</button>`).join('')}</div></div>`;
+    w.innerHTML = `<div class="mdl-bg"></div><div class="mdl-box${o.danger ? ' danger' : ''}" role="dialog" aria-modal="true" aria-label="${escapeHtml(o.title)}">${o.icon ? `<div class="mdl-ic">${o.icon}</div>` : ''}<h3>${escapeHtml(o.title)}</h3><div class="mdl-body">${o.html || ''}</div><div class="mdl-err" role="alert"></div><div class="mdl-act">${(o.actions || []).map((a, i) => `<button type="button" class="btn ${a.cls || ''}" data-ma="${i}"${a.focus ? ' autofocus' : ''}>${escapeHtml(a.label)}</button>`).join('')}</div></div>`;
     const box = $('.mdl-box', w),
       errEl = $('.mdl-err', w),
       prev = document.activeElement;
     let busy = false;
     const close = v => {
       document.removeEventListener('keydown', kd, true);
-      leave(w);
+      closeSheet(w);
       if (!$('.mdl:not(.out)')) document.body.classList.remove('mdl-open');
       bestEffort(() => prev && prev.focus && prev.focus({ preventScroll: true }));
       resolve(v);

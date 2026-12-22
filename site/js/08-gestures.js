@@ -3,17 +3,17 @@ document.addEventListener('click', async e => {
   const g = s => e.target.closest(s);
   let x;
   if (location.hash.startsWith('#search/') && g('#view .row,#view .card'))
-    addHist(decodeURIComponent(location.hash.slice(8)));
+    addToHistory(decodeURIComponent(location.hash.slice(8)));
   if (g('[data-grip]')) return;
   if ((x = g('[data-back]'))) {
-    if (depth > 0) history.back();
+    if (historyDepth > 0) history.back();
     else goRoot('#' + x.dataset.back);
     return;
   }
   if ((x = g('[data-discr]'))) {
     x.disabled = true;
     x.textContent = 'Searching…';
-    loadDisc(true);
+    loadDiscoveries(true);
     return;
   }
   if ((x = g('[data-noinst]'))) {
@@ -26,14 +26,14 @@ document.addEventListener('click', async e => {
     return;
   }
   if ((x = g('[data-histdel]'))) {
-    PD.hist = hist().filter(q => q !== x.dataset.histdel);
-    pdSave();
+    listening.hist = searchHistory().filter(q => q !== x.dataset.histdel);
+    saveListening();
     rerender();
     return;
   }
   if (g('[data-histclear]')) {
-    PD.hist = [];
-    pdSave();
+    listening.hist = [];
+    saveListening();
     rerender();
     return;
   }
@@ -54,7 +54,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (g('[data-acedit]')) {
-    const p = profiles.find(q => q.id === me.id) || me,
+    const p = profiles.find(q => q.id === profile.id) || profile,
       r = await profileModal(p);
     if (!r) return;
     if (r.deleted) {
@@ -62,8 +62,8 @@ document.addEventListener('click', async e => {
       return;
     }
     await loadProfiles();
-    me = Object.assign({}, me, r);
-    store.set('bm_me', { id: me.id, name: me.name, color: me.color });
+    profile = Object.assign({}, profile, r);
+    store.set('bm_me', { id: profile.id, name: profile.name, color: profile.color });
     renderMe();
     rerender();
     toast('Profile saved');
@@ -84,7 +84,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if ((x = g('[data-artimg]'))) {
-    artTarget = x.dataset.artimg;
+    photoArtist = x.dataset.artimg;
     $('#artfile').value = '';
     $('#artfile').click();
     return;
@@ -96,7 +96,7 @@ document.addEventListener('click', async e => {
     try {
       const r = await api('artist-photo-refresh?name=' + encodeURIComponent(n), { method: 'POST' });
       toast('Photo updated (' + r.source + ')');
-      await loadLib();
+      await loadLibrary();
       rerender();
     } catch (er) {
       toast(er.message);
@@ -117,7 +117,7 @@ document.addEventListener('click', async e => {
     try {
       await api('artist-image?name=' + encodeURIComponent(x.dataset.artdel), { method: 'DELETE' });
       toast('Photo removed');
-      await loadLib();
+      await loadLibrary();
       rerender();
     } catch (er) {
       toast(er.message);
@@ -126,32 +126,32 @@ document.addEventListener('click', async e => {
   }
   if ((x = g('[data-playid]'))) {
     const t = byId.get(x.dataset.playid),
-      c = homeCtx[x.dataset.ctx];
-    playList(c && c.length ? c : lib.slice().reverse(), t && t.id);
+      c = homeLists[x.dataset.ctx];
+    playList(c && c.length ? c : tracks.slice().reverse(), t && t.id);
     return;
   }
   if ((x = g('[data-playall]'))) {
-    playList(shown);
+    playList(listedTracks);
     return;
   }
   if ((x = g('[data-shufall]'))) {
-    const tr = x.hasAttribute('data-all') ? lib : shown;
+    const tr = x.hasAttribute('data-all') ? tracks : listedTracks;
     shuffle = true;
     playList(tr, tr[Math.floor(Math.random() * tr.length)].id);
     return;
   }
   if ((x = g('.row'))) {
     const t = byId.get(x.dataset.id);
-    if (t) playList(shown, t.id);
+    if (t) playList(listedTracks, t.id);
     return;
   }
   if ((x = g('[data-dpv]'))) {
-    const t = ((DISCV || {}).results || [])[+x.dataset.dpv];
+    const t = ((discoveries || {}).results || [])[+x.dataset.dpv];
     if (t) window.open(t.url, '_blank', 'noopener');
     return;
   }
   if ((x = g('[data-dadd]'))) {
-    const t = ((DISCV || {}).results || [])[+x.dataset.dadd];
+    const t = ((discoveries || {}).results || [])[+x.dataset.dadd];
     if (!t) return;
     x.disabled = true;
     try {
@@ -189,7 +189,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('keydown', e => {
   const tg = e.target.tagName;
-  if (e.key === 'Escape' && menuEl) {
+  if (e.key === 'Escape' && openMenuEl) {
     closeMenu();
     return;
   }
@@ -200,14 +200,14 @@ document.addEventListener('keydown', e => {
   if ((tg === 'INPUT' && e.target.type !== 'range') || tg === 'TEXTAREA') return;
   if (e.key === ' ' && tg !== 'BUTTON') {
     e.preventDefault();
-    toggle();
+    togglePlay();
   } else if (e.key === 'ArrowRight' && e.shiftKey) next(false);
   else if (e.key === 'ArrowLeft' && e.shiftKey) prev();
   else if (e.key === 'ArrowRight' && tg !== 'INPUT') {
     audio.currentTime += 5;
   } else if (e.key === 'ArrowLeft' && tg !== 'INPUT') {
     audio.currentTime -= 5;
-  } else if (e.key === 'Escape') npSet(false);
+  } else if (e.key === 'Escape') setNowPlaying(false);
 });
 /* long press opens the track menu: iOS never fires contextmenu, Android does */
 (() => {
@@ -232,8 +232,8 @@ document.addEventListener('keydown', e => {
       t = setTimeout(() => {
         t = 0;
         held = true;
-        if (menuEl) return;
-        hap('hard');
+        if (openMenuEl) return;
+        haptic('hard');
         const l = c.closest('.list');
         openMenu(c.dataset.id || c.dataset.playid, { left: x, right: x, top: y, bottom: y }, { pl: l && l.dataset.pl });
       }, 450);
@@ -285,7 +285,7 @@ document.addEventListener('keydown', e => {
         dy = e.touches[0].clientY - g.y;
       if (!g.on) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (menuEl || e.touches.length !== 1 || Math.abs(dx) < Math.abs(dy) * 1.4) {
+        if (openMenuEl || e.touches.length !== 1 || Math.abs(dx) < Math.abs(dy) * 1.4) {
           g = null;
           return;
         }
@@ -306,13 +306,15 @@ document.addEventListener('keydown', e => {
         const fav = favs.has(g.row.dataset.id);
         g.bg.className = 'swb ' + dir;
         g.bg.innerHTML =
-          dir === 'r' ? ic.next + '<span>Play next</span>' : `<span>${fav ? 'Remove' : 'Favourite'}</span>` + ic.heart;
+          dir === 'r'
+            ? icons.next + '<span>Play next</span>'
+            : `<span>${fav ? 'Remove' : 'Favourite'}</span>` + icons.heart;
       }
       const go = a >= GO;
       if (go !== g.go) {
         g.go = go;
         g.bg.classList.toggle('go', go);
-        if (go) hap();
+        if (go) haptic();
       }
       const r = g.row,
         w = Math.abs(g.dx);
@@ -361,13 +363,13 @@ document.addEventListener('keydown', e => {
   };
   /* A page opened from a cover is swiped away by zooming, as it came: it shrinks and follows the finger,
     then route() sends it back into its card. Other pages slide sideways, over the page behind that follows a little slower. */
-  const zoomable = () => VT && !!$('#view .dh>.cv');
+  const zoomable = () => CAN_TRANSITION && !!$('#view .dh>.cv');
   const KICK = 0.3,
     under = p => {
-      if (underEl) underEl.style.setProperty('--dim', (0.45 * (1 - p)).toFixed(3));
+      if (underPage) underPage.style.setProperty('--dim', (0.45 * (1 - p)).toFixed(3));
     },
     kick = p => {
-      if (underEl) underEl.style.transform = p < 1 ? `translateX(${(p - 1) * KICK * innerWidth}px)` : '';
+      if (underPage) underPage.style.transform = p < 1 ? `translateX(${(p - 1) * KICK * innerWidth}px)` : '';
     };
   const look = (on, zoom) => {
     if (!on) {
@@ -383,7 +385,7 @@ document.addEventListener('keydown', e => {
     const bk = $('#vback .mback');
     if (bk)
       showUnder(
-        depth > 0 && navStack.length > 1 ? '#' + navStack[navStack.length - 2] : '#' + bk.dataset.back,
+        historyDepth > 0 && navStack.length > 1 ? '#' + navStack[navStack.length - 2] : '#' + bk.dataset.back,
         lastHash,
       );
   };
@@ -391,17 +393,17 @@ document.addEventListener('keydown', e => {
     const from = root.style.transform,
       r = root.style.borderRadius || '0px';
     root.style.transform = '';
-    zoomS = 0;
+    zoomStart = 0;
     if (!from || matchMedia('(prefers-reduced-motion:reduce)').matches) {
       look(false);
       return;
     }
     root.style.borderRadius = '0px';
     document.body.classList.remove('zooming');
-    if (underEl) {
-      underEl.classList.add('go');
+    if (underPage) {
+      underPage.classList.add('go');
       under(0);
-      if (underEl.style.transform) kick(0);
+      if (underPage.style.transform) kick(0);
     }
     root
       .animate(
@@ -429,9 +431,9 @@ document.addEventListener('keydown', e => {
       drop();
       const t = e.touches[0],
         edge = t.clientX < EDGE;
-      if (e.touches.length !== 1 || menuEl || !$('#vback .mback') || (!edge && sideways(e.target))) return;
+      if (e.touches.length !== 1 || openMenuEl || !$('#vback .mback') || (!edge && sideways(e.target))) return;
       /* Only refusing the touch keeps iOS from starting its own back swipe. Taps and scrolling are then handled below. */
-      const own = IOS && edge && e.cancelable && !e.target.closest('input,textarea');
+      const own = IS_IOS && edge && e.cancelable && !e.target.closest('input,textarea');
       if (own) e.preventDefault();
       g = { x: t.clientX, y: t.clientY, top: root.scrollTop, t: Date.now(), mode: '', dx: 0, own, armed: false };
     },
@@ -449,7 +451,7 @@ document.addEventListener('keydown', e => {
         dy = e.touches[0].clientY - g.y;
       if (!g.mode) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        g.mode = !menuEl && dx > 0 && dx > Math.abs(dy) * 1.2 ? 'x' : 'y';
+        g.mode = !openMenuEl && dx > 0 && dx > Math.abs(dy) * 1.2 ? 'x' : 'y';
         if (g.mode === 'y' && !g.own) {
           g = null;
           return;
@@ -458,7 +460,7 @@ document.addEventListener('keydown', e => {
           g.x += 10;
           g.zoom = zoomable();
           look(true, g.zoom);
-          if (underEl) underEl.classList.remove('go');
+          if (underPage) underPage.classList.remove('go');
         }
       }
       if (g.mode === 'y') {
@@ -482,7 +484,7 @@ document.addEventListener('keydown', e => {
       const a = g.dx > GO;
       if (a !== g.armed) {
         g.armed = a;
-        if (a) hap('soft');
+        if (a) haptic('soft');
       }
     },
     { passive: false },
@@ -505,15 +507,15 @@ document.addEventListener('keydown', e => {
     /* a sliding page leaves the screen before the page behind takes its place */
     const go = () => {
       swiped = true;
-      zoomS = zoom ? s : 0;
+      zoomStart = zoom ? s : 0;
       b.click();
     };
-    if (!zoom && underEl && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    if (!zoom && underPage && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
       const from = root.style.transform,
         d = Math.round(Math.max(160, Math.min(320, (innerWidth - dx) * 0.9)));
       root.style.transform = `translateX(${innerWidth}px)`;
-      underEl.style.transitionDuration = d + 'ms';
-      underEl.classList.add('go');
+      underPage.style.transitionDuration = d + 'ms';
+      underPage.classList.add('go');
       under(1);
       kick(1);
       root
@@ -538,7 +540,7 @@ $('#tabbar').addEventListener('click', e => {
   const a = e.target.closest('a');
   if (a && a.dataset.r !== 'search' && document.body.classList.contains('dock-min')) {
     e.preventDefault();
-    dockY = $('#main').scrollTop;
+    dockScroll = $('#main').scrollTop;
     dockMin(false);
     return;
   }
@@ -563,7 +565,7 @@ document.addEventListener('contextmenu', e => {
   const r = e.target.closest('.row');
   if (!r) return;
   e.preventDefault();
-  if (menuEl) return;
+  if (openMenuEl) return;
   const l = r.closest('.list');
   openMenu(
     r.dataset.id,
@@ -581,12 +583,12 @@ $('#q2').addEventListener('input', onSearch);
 ['#q', '#q2'].forEach(sel => {
   const el = $(sel);
   el.addEventListener('focus', () => {
-    if (!el.value.trim() && rootTo === null && !location.hash.startsWith('#search')) location.hash = '#search';
+    if (!el.value.trim() && pendingRoot === null && !location.hash.startsWith('#search')) location.hash = '#search';
   });
-  el.addEventListener('change', () => addHist(el.value));
+  el.addEventListener('change', () => addToHistory(el.value));
   el.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
-      addHist(el.value);
+      addToHistory(el.value);
       el.blur();
     }
   });

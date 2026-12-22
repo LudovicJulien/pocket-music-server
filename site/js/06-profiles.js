@@ -1,19 +1,19 @@
 /* Profiles and the iPhone screen fit. */
-function profForm(p) {
-  const pick = Math.floor(Math.random() * PCOLORS.length);
-  return `<div class="fld"><input id="pname" type="text" maxlength="24" placeholder="First name" aria-label="First name" value="${esc(p ? p.name : '')}" autocomplete="off" autofocus></div><div class="swatches" role="radiogroup" aria-label="Colour">${PCOLORS.map((c, i) => `<label class="sw"><input type="radio" name="pcol" value="${c}"${(p ? p.color === c : i === pick) ? ' checked' : ''} aria-label="Colour ${i + 1}"><span style="background:${c}"></span></label>`).join('')}</div>`;
+function profileForm(p) {
+  const pick = Math.floor(Math.random() * PROFILE_COLORS.length);
+  return `<div class="fld"><input id="pname" type="text" maxlength="24" placeholder="First name" aria-label="First name" value="${escapeHtml(p ? p.name : '')}" autocomplete="off" autofocus></div><div class="swatches" role="radiogroup" aria-label="Colour">${PROFILE_COLORS.map((c, i) => `<label class="sw"><input type="radio" name="pcol" value="${c}"${(p ? p.color === c : i === pick) ? ' checked' : ''} aria-label="Colour ${i + 1}"><span style="background:${c}"></span></label>`).join('')}</div>`;
 }
 async function profileModal(p) {
   const body = box => ({
     name: $('#pname', box).value.trim(),
     color: ($('input[name=pcol]:checked', box) || {}).value,
   });
-  return await modal(
+  return await openModal(
     p
       ? {
           title: 'Edit profile',
           html:
-            profForm(p) +
+            profileForm(p) +
             `<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history and stats.</p>`,
           actions: [
             { label: 'Cancel', cancel: true },
@@ -24,15 +24,15 @@ async function profileModal(p) {
             if (a.kind === 'del') {
               await api('profiles', {
                 method: 'POST',
-                headers: JH,
+                headers: JSON_HEADERS,
                 body: JSON.stringify({ action: 'delete', id: p.id }),
               });
-              if (me && me.id === p.id) store.set('bm_me', null);
+              if (profile && profile.id === p.id) store.set('bm_me', null);
               return { deleted: true };
             }
             const r = await api('profiles', {
               method: 'POST',
-              headers: JH,
+              headers: JSON_HEADERS,
               body: JSON.stringify({ action: 'update', id: p.id, ...body(box) }),
             });
             return r.profile;
@@ -40,7 +40,7 @@ async function profileModal(p) {
         }
       : {
           title: 'New profile',
-          html: profForm(null),
+          html: profileForm(null),
           actions: [
             { label: 'Cancel', cancel: true },
             { label: 'Create', cls: 'pri', primary: true },
@@ -49,24 +49,28 @@ async function profileModal(p) {
             const b = body(box);
             if (!b.name) throw new Error('Give the profile a name.');
             return (
-              await api('profiles', { method: 'POST', headers: JH, body: JSON.stringify({ action: 'create', ...b }) })
+              await api('profiles', {
+                method: 'POST',
+                headers: JSON_HEADERS,
+                body: JSON.stringify({ action: 'create', ...b }),
+              })
             ).profile;
           },
         },
   );
 }
-function whoHtml(editing) {
+function profilesHtml(editing) {
   const tiles =
     profiles
       .map(
         p =>
-          `<button type="button" class="wtile" data-wp="${esc(p.id)}"><span class="wav" style="${avStyle(p.color)}">${esc(ini(p.name))}</span><span class="wn">${esc(p.name)}</span><span class="wed">${ic.edit}</span></button>`,
+          `<button type="button" class="wtile" data-wp="${escapeHtml(p.id)}"><span class="wav" style="${profileColors(p.color)}">${escapeHtml(initialOf(p.name))}</span><span class="wn">${escapeHtml(p.name)}</span><span class="wed">${icons.edit}</span></button>`,
       )
       .join('') +
     (profiles.length < 12
-      ? `<button type="button" class="wtile wnew" data-wnew><span class="wav">${ic.plus}</span><span class="wn">New profile</span></button>`
+      ? `<button type="button" class="wtile wnew" data-wnew><span class="wav">${icons.plus}</span><span class="wn">New profile</span></button>`
       : '');
-  return `<div class="who-in"><h1>Who’s listening?</h1><div class="who-grid${editing ? ' editing' : ''}">${tiles}</div><div class="who-act">${profiles.length ? `<button type="button" class="btn" data-wedit>${editing ? 'Done' : 'Edit profiles'}</button>` : ''}${me ? '<button type="button" class="btn" data-wcancel>Cancel</button>' : ''}</div></div>`;
+  return `<div class="who-in"><h1>Who’s listening?</h1><div class="who-grid${editing ? ' editing' : ''}">${tiles}</div><div class="who-act">${profiles.length ? `<button type="button" class="btn" data-wedit>${editing ? 'Done' : 'Edit profiles'}</button>` : ''}${profile ? '<button type="button" class="btn" data-wcancel>Cancel</button>' : ''}</div></div>`;
 }
 function chooseProfile() {
   return new Promise(res => {
@@ -75,7 +79,7 @@ function chooseProfile() {
     w.hidden = false;
     document.body.classList.add('who-open');
     const draw = () => {
-      w.innerHTML = whoHtml(editing);
+      w.innerHTML = profilesHtml(editing);
       const f = $('.wtile', w);
       f && f.focus({ preventScroll: true });
     };
@@ -111,7 +115,7 @@ function chooseProfile() {
         const r = await profileModal(p);
         if (r) {
           await loadProfiles();
-          if (r.deleted && me && me.id === p.id) {
+          if (r.deleted && profile && profile.id === p.id) {
             store.set('bm_me', null);
             location.reload();
             return;
@@ -129,8 +133,8 @@ function chooseProfile() {
 async function switchProfile() {
   const p = await chooseProfile();
   if (!p) return;
-  if (me && me.id === p.id) {
-    me = p;
+  if (profile && profile.id === p.id) {
+    profile = p;
     store.set('bm_me', { id: p.id, name: p.name, color: p.color });
     renderMe();
     return;
@@ -146,14 +150,14 @@ function markMigrate(id) {
   if (!store.get('bm_mig', false) && hasLegacy()) store.set('bm_migrate', id);
 }
 function migrateLegacy() {
-  if (store.get('bm_migrate', null) !== me.id) return;
+  if (store.get('bm_migrate', null) !== profile.id) return;
   const d = {
     favs: store.get('favs', []),
     plays: store.get('plays', {}),
     hist: store.get('hist', []),
     resume: store.get('resume', null),
   };
-  PD = Object.assign(
+  listening = Object.assign(
     { favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 },
     {
       favs: Array.isArray(d.favs) ? d.favs : [],
@@ -163,23 +167,23 @@ function migrateLegacy() {
       ts: Date.now(),
     },
   );
-  store.set('pd:' + me.id, PD);
+  store.set('pd:' + profile.id, listening);
   ['favs', 'plays', 'hist', 'resume'].forEach(k => {
     bestEffort(() => localStorage.removeItem(k));
   });
-  favs = new Set(PD.favs);
-  plays = PD.plays;
+  favs = new Set(listening.favs);
+  playCounts = listening.plays;
   store.set('bm_mig', true);
   store.set('bm_migrate', null);
   pushNow(false);
 }
 function openMeMenu(btn) {
   openChoice(
-    me ? me.name : 'Profile',
+    profile ? profile.name : 'Profile',
     [
       { id: 'recap', label: 'My recap' },
       { id: 'theme', label: 'Colours from cover art', on: themeOn },
-      { id: 'hap', label: 'Haptic feedback', on: hapOn },
+      { id: 'hap', label: 'Haptic feedback', on: hapticsOn },
       { id: 'switch', label: 'Switch profile' },
     ],
     btn.getBoundingClientRect(),
@@ -187,10 +191,10 @@ function openMeMenu(btn) {
       if (id === 'switch') switchProfile();
       else if (id === 'recap') location.hash = '#recap';
       else if (id === 'hap') {
-        hapOn = !hapOn;
-        store.set('hap', hapOn);
-        hap();
-        toast(hapOn ? 'Haptic feedback on' : 'Haptic feedback off');
+        hapticsOn = !hapticsOn;
+        store.set('hap', hapticsOn);
+        haptic();
+        toast(hapticsOn ? 'Haptic feedback on' : 'Haptic feedback off');
       } else if (id === 'theme') {
         themeOn = !themeOn;
         store.set('theme', themeOn);
@@ -218,64 +222,64 @@ function rerender() {
 }
 
 /* a song picked by hand replaces the copy Autoplay had added */
-function unAuto(t) {
-  const i = queue.findIndex((x, k) => k > qi && x.id === t.id);
+function keepPicked(t) {
+  const i = queue.findIndex((x, k) => k > queueIndex && x.id === t.id);
   if (i > 0 && autoIds.has(t.id)) queue.splice(i, 1);
-  if (cur().id !== t.id) autoIds.delete(t.id);
+  if (currentTrack().id !== t.id) autoIds.delete(t.id);
 }
 function playNext(t) {
-  if (!cur()) {
+  if (!currentTrack()) {
     playList([t], t.id);
     return toast('Playing: ' + t.title);
   }
-  unAuto(t);
-  const c = cur(),
-    bi = base.indexOf(c);
-  queue.splice(qi + 1, 0, t);
-  base.splice(bi >= 0 ? bi + 1 : base.length, 0, t);
+  keepPicked(t);
+  const c = currentTrack(),
+    bi = listOrder.indexOf(c);
+  queue.splice(queueIndex + 1, 0, t);
+  listOrder.splice(bi >= 0 ? bi + 1 : listOrder.length, 0, t);
   renderQueue();
   toast('Playing next: ' + t.title);
 }
 function playLast(t) {
-  if (!cur()) {
+  if (!currentTrack()) {
     playList([t], t.id);
     return toast('Playing: ' + t.title);
   }
-  unAuto(t);
+  keepPicked(t);
   queue.splice(autoAt(), 0, t);
-  base.push(t);
+  listOrder.push(t);
   renderQueue();
   toast('Added to the end of the queue: ' + t.title);
 }
-function purge(id) {
-  xfCancel();
-  const c = cur(),
+function removeFromQueue(id) {
+  cancelCrossfade();
+  const c = currentTrack(),
     was = !!c && c.id === id,
-    idx = queue.slice(0, Math.max(qi, 0)).filter(t => t.id !== id).length;
+    idx = queue.slice(0, Math.max(queueIndex, 0)).filter(t => t.id !== id).length;
   queue = queue.filter(t => t.id !== id);
-  base = base.filter(t => t.id !== id);
+  listOrder = listOrder.filter(t => t.id !== id);
   favs.delete(id);
-  pdSave();
+  saveListening();
   if (!queue.length) {
-    qi = -1;
+    queueIndex = -1;
     audio.pause();
     audio.removeAttribute('src');
-    ui();
+    showTrack();
     return;
   }
   if (was) {
     if (idx < queue.length) {
-      qi = idx;
-      playTrack(cur());
+      queueIndex = idx;
+      playTrack(currentTrack());
     } else {
       audio.pause();
       audio.removeAttribute('src');
-      qi = -1;
-      ui();
+      queueIndex = -1;
+      showTrack();
     }
   } else {
-    qi = idx;
-    ui();
+    queueIndex = idx;
+    showTrack();
   }
 }
 
@@ -304,6 +308,6 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) setTimeout(fitScreen, 300);
 });
 setTimeout(fitScreen, 600);
-const MQ = matchMedia('(max-width:760px)');
-const TOUCH = matchMedia('(pointer:coarse)').matches;
-let menuEl = null;
+const PHONE = matchMedia('(max-width:760px)');
+const IS_TOUCH = matchMedia('(pointer:coarse)').matches;
+let openMenuEl = null;

@@ -1,9 +1,19 @@
 /* route(): page changes, covers that fly between pages, history and the swipe back. */
-let lastKey = '';
+let lastPageKey = '';
 
 const navStack = [],
-  LIBV = new Set(['library', 'albums', 'artists', 'songs', 'favs', 'playlists', 'album', 'artist', 'playlist']);
-const PARENT = {
+  LIBRARY_PAGES = new Set([
+    'library',
+    'albums',
+    'artists',
+    'songs',
+    'favs',
+    'playlists',
+    'album',
+    'artist',
+    'playlist',
+  ]);
+const PARENT_PAGE = {
   albums: 'library',
   artists: 'library',
   songs: 'library',
@@ -13,7 +23,7 @@ const PARENT = {
   artist: 'artists',
   playlist: 'playlists',
 };
-const VTITLE = {
+const PAGE_TITLES = {
   home: 'Home',
   library: 'Library',
   albums: 'Albums',
@@ -28,7 +38,7 @@ const VTITLE = {
   artist: 'Artist',
   playlist: 'Playlist',
 };
-const hname = h => {
+const pageName = h => {
   const i = h.indexOf('/');
   return i < 0 ? h : h.slice(0, i);
 };
@@ -42,12 +52,12 @@ function trackNav(h) {
   if (navStack.length > 60) navStack.shift();
   return 'fwd';
 }
-const VT = !!document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches;
-const DETAIL = new Set(['album', 'artist', 'playlist']),
+const CAN_TRANSITION = !!document.startViewTransition && !matchMedia('(prefers-reduced-motion:reduce)').matches;
+const DETAIL_PAGES = new Set(['album', 'artist', 'playlist']),
   scrollMemo = new Map(),
   visited = new Set();
 let lastHash = '',
-  lastQ = '';
+  lastQuery = '';
 /* an album can be on several shelves: remember which of its cards was tapped */
 const cardIdx = new Map(),
   cardsFor = h => $$('#view a.card').filter(a => a.getAttribute('href') === h),
@@ -74,14 +84,14 @@ const inView = e => {
 };
 /* The back swipe of iOS slides the previous page in by itself: animating again would play the return twice.
    Elsewhere (Android, desktop) the browser says so with hasUAVisualTransition. */
-let uaSlid = false,
+let browserSlid = false,
   swiped = false,
-  zoomS = 0;
+  zoomStart = 0;
 /* A page left for a page with a back button is kept as a copy, shown behind that page while it is swiped away.
    The copy has no ids, so that it is never found in place of the page itself. */
-const KEEP = VT && matchMedia('(pointer:coarse)').matches,
-  unders = new Map();
-let underEl = null;
+const KEEPS_UNDER = CAN_TRANSITION && matchMedia('(pointer:coarse)').matches,
+  keptUnders = new Map();
+let underPage = null;
 function keepUnder(h) {
   const m = $('#main'),
     c = m.cloneNode(true),
@@ -98,15 +108,15 @@ function keepUnder(h) {
   c.removeAttribute('style');
   /* a cover still named for a flight would make the next page change fail */
   $$('[style]', c).forEach(e => (e.style.viewTransitionName = ''));
-  unders.delete(h);
-  unders.set(h, { el: c, bg: +b.opacity > 0.5 ? b.backgroundColor : '' });
-  if (unders.size > 6) unders.delete(unders.keys().next().value);
+  keptUnders.delete(h);
+  keptUnders.set(h, { el: c, bg: +b.opacity > 0.5 ? b.backgroundColor : '' });
+  if (keptUnders.size > 6) keptUnders.delete(keptUnders.keys().next().value);
 }
 function showUnder(h, from) {
-  const u = unders.get(h),
+  const u = keptUnders.get(h),
     m = $('#main');
-  if (!u || underEl) return;
-  const w = (underEl = document.createElement('div'));
+  if (!u || underPage) return;
+  const w = (underPage = document.createElement('div'));
   w.className = 'under';
   w.inert = true;
   w.setAttribute('aria-hidden', 'true');
@@ -133,9 +143,9 @@ function showUnder(h, from) {
 }
 /* the look a page takes while it is swiped away by zooming, removed once it is gone or back */
 function unzoom() {
-  if (underEl) {
-    underEl.remove();
-    underEl = null;
+  if (underPage) {
+    underPage.remove();
+    underPage = null;
   }
   const m = $('#main');
   m.style.boxShadow =
@@ -151,7 +161,7 @@ function unzoom() {
    and the end of an interrupted flight must not touch the one that replaced it. */
 let flight = null,
   flying = null;
-function fly(el) {
+function setFlyingCover(el) {
   if (flying) flying.style.viewTransitionName = '';
   flying = el;
   if (el) el.style.viewTransitionName = 'hero';
@@ -162,15 +172,15 @@ const bgSettled = async wait => {
   void getComputedStyle($('#pgbg')).opacity;
   document.body.classList.remove('bgcut');
 };
-function land() {
+function endFlight() {
   flight = null;
-  fly(null);
+  setFlyingCover(null);
   $$('#view .vt-hero').forEach(c => {
     c.classList.remove('vt-hero');
     const sh = c.closest('.shelf.cf');
     if (!sh) return;
     c.classList.add('tilting');
-    cfDraw(sh);
+    drawTilt(sh);
     setTimeout(() => c.classList.remove('tilting'), 400);
   });
 }
@@ -184,13 +194,13 @@ const settle = () =>
     ),
     sleep(160),
   ]);
-function backBtn(name) {
-  if (!PARENT[name]) return '';
-  const prev = navStack.length > 1 ? hname(navStack[navStack.length - 2]) : PARENT[name];
-  return `<button type="button" class="mback" data-back="${PARENT[name]}" aria-label="${esc(VTITLE[prev] || 'Back')}">${ic.back}<span>${esc(VTITLE[prev] || 'Back')}</span></button>`;
+function backButton(name) {
+  if (!PARENT_PAGE[name]) return '';
+  const prev = navStack.length > 1 ? pageName(navStack[navStack.length - 2]) : PARENT_PAGE[name];
+  return `<button type="button" class="mback" data-back="${PARENT_PAGE[name]}" aria-label="${escapeHtml(PAGE_TITLES[prev] || 'Back')}">${icons.back}<span>${escapeHtml(PAGE_TITLES[prev] || 'Back')}</span></button>`;
 }
 /* the average colour of the cover, darkened enough for white text */
-const dim = (c, max) => {
+const darkened = (c, max) => {
   const [r, g, b] = rgbOf(c),
     k = Math.min(1, max / (0.299 * r + 0.587 * g + 0.114 * b + 1));
   return `rgb(${[r, g, b].map(v => Math.round(v * k)).join(' ')})`;
@@ -198,12 +208,12 @@ const dim = (c, max) => {
 let tinted = null;
 function pageTint(t) {
   return tintFor(t).then(c => {
-    $('#pgbg').style.backgroundColor = dim(c, 56);
+    $('#pgbg').style.backgroundColor = darkened(c, 56);
   });
 }
 /* The dock folds when scrolling down and unfolds when scrolling up, at the top, on a new page or from its icon.
    Positions are clamped: the bounce at the end of a page on iOS is not a scroll up. */
-let dockY = 0,
+let dockScroll = 0,
   dockHold = 0;
 function dockMin(on) {
   document.body.classList.toggle('dock-min', on);
@@ -216,17 +226,17 @@ $('#main').addEventListener(
       y = Math.max(0, Math.min(m.scrollTop, m.scrollHeight - m.clientHeight)),
       min = document.body.classList.contains('dock-min');
     if (performance.now() < dockHold) {
-      dockY = y;
+      dockScroll = y;
       return;
     }
     if (y < 24) {
-      dockY = y;
+      dockScroll = y;
       if (min) dockMin(false);
       return;
     }
-    if (min ? y > dockY : y < dockY) dockY = y; /* furthest point reached in the current direction */
-    else if (!min && y - dockY > 28) dockMin(true);
-    else if (min && dockY - y > 14) dockMin(false);
+    if (min ? y > dockScroll : y < dockScroll) dockScroll = y; /* furthest point reached in the current direction */
+    else if (!min && y - dockScroll > 28) dockMin(true);
+    else if (min && dockScroll - y > 14) dockMin(false);
   },
   { passive: true },
 );
@@ -238,33 +248,44 @@ function route() {
     ri = raw.indexOf('/'),
     rarg = ri < 0 ? '' : decodeURIComponent(raw.slice(ri + 1));
   clearTimeout(jobTimer);
-  if (pv) {
-    pv.pause();
-    pv = null;
+  if (youtubePreview) {
+    youtubePreview.pause();
+    youtubePreview = null;
   }
   const hash = location.hash || '#home',
     prev = lastHash,
     main = $('#main');
   const key = name + '\u0001' + (name === 'search' ? '' : rarg),
-    changed = key !== lastKey;
+    changed = key !== lastPageKey;
   if (changed && prev)
-    scrollMemo.set(prev, { y: main.scrollTop, x: $$('#view .shelf').map(e => e.scrollLeft), n: lz.map(l => l.n) });
-  if (KEEP && changed && prev && PARENT[name] && !uaSlid && navStack[navStack.length - 2] !== hash.slice(1))
+    scrollMemo.set(prev, {
+      y: main.scrollTop,
+      x: $$('#view .shelf').map(e => e.scrollLeft),
+      n: lazyLists.map(l => l.n),
+    });
+  if (
+    KEEPS_UNDER &&
+    changed &&
+    prev &&
+    PARENT_PAGE[name] &&
+    !browserSlid &&
+    navStack[navStack.length - 2] !== hash.slice(1)
+  )
     keepUnder(prev);
   const dir = trackNav(hash.slice(1) || 'home');
   lastHash = hash;
   const back = changed && dir === 'back',
-    still = changed && !!prev && uaSlid,
+    still = changed && !!prev && browserSlid,
     swipe = changed && swiped;
-  uaSlid = swiped = false;
+  browserSlid = swiped = false;
   /* the entrance is for a first visit: played again, it reads as a flash */
   const again = visited.has(key);
   visited.add(key);
   /* opening: from the tapped card to the cover of the page; closing: from that cover back to its card */
-  const opening = DETAIL.has(name) && !back,
-    closing = !opening && DETAIL.has(hname(decodeURIComponent(prev.slice(1))));
+  const opening = DETAIL_PAGES.has(name) && !back,
+    closing = !opening && DETAIL_PAGES.has(pageName(decodeURIComponent(prev.slice(1))));
   let src = null;
-  if (VT && changed && prev && !still) {
+  if (CAN_TRANSITION && changed && prev && !still) {
     if (opening) {
       const c = cardFor(hash);
       src = c && $('.cv', c);
@@ -272,10 +293,10 @@ function route() {
   }
   /* where the page and its cover are on screen when the finger lets go of a zoom swipe */
   const zoom =
-    swipe && closing && src && zoomS
-      ? { s: zoomS, A: main.getBoundingClientRect(), C: src.getBoundingClientRect() }
+    swipe && closing && src && zoomStart
+      ? { s: zoomStart, A: main.getBoundingClientRect(), C: src.getBoundingClientRect() }
       : null;
-  zoomS = 0;
+  zoomStart = 0;
   if (zoom) main.style.viewTransitionName = 'page';
   const render = () => {
     if (changed) {
@@ -284,23 +305,23 @@ function route() {
       unzoom();
       document.body.classList.toggle('bgcut', !!src || swipe || still);
     }
-    const fn = V[name] || V.home,
+    const fn = PAGES[name] || PAGES.home,
       v = $('#view');
     /* a new search starts from the first part again */
-    lzKeep = back
+    lazyCounts = back
       ? (scrollMemo.get(hash) || {}).n
-      : changed || (name === 'search' && lastQ !== rarg)
+      : changed || (name === 'search' && lastQuery !== rarg)
         ? null
-        : lz.map(l => l.n);
-    lastQ = rarg;
-    lz = [];
-    let html = (V[name] ? backBtn(name) : '') + fn(rarg);
+        : lazyLists.map(l => l.n);
+    lastQuery = rarg;
+    lazyLists = [];
+    let html = (PAGES[name] ? backButton(name) : '') + fn(rarg);
     if (back || still) html = html.replaceAll(' loading="lazy"', ' decoding="sync"');
     v.classList.toggle('still', back || still || !changed);
     v.classList.toggle('stag', changed && !back && !still && !again);
     v.classList.remove('enter');
     v.innerHTML = html;
-    lastKey = key;
+    lastPageKey = key;
     if (v.classList.contains('stag'))
       $$('.grid,.shelf', v).forEach(g => [...g.children].slice(0, 12).forEach((c, i) => c.style.setProperty('--i', i)));
     /* the search field stays in the page while typing: the back button and the title are moved above it */
@@ -310,7 +331,7 @@ function route() {
       t = b ? b.nextElementSibling : v.firstElementChild;
     vb.replaceChildren(...(b ? [b] : []));
     vh.replaceChildren(...(t && t.matches('h1.vt') ? [t] : []));
-    document.body.dataset.v = V[name] ? name : 'home';
+    document.body.dataset.v = PAGES[name] ? name : 'home';
     if (name !== 'search') $('#q').value = $('#q2').value = '';
     after();
     if (changed) {
@@ -322,7 +343,7 @@ function route() {
         $$('#view .shelf').forEach((e, i) => {
           if (m.x[i]) {
             e.scrollLeft = m.x[i];
-            cfDraw(e);
+            drawTilt(e);
           }
         });
       if (!src && !still && !swipe && !again) {
@@ -339,7 +360,7 @@ function route() {
         c.style.transform = '';
         c.style.opacity = '';
       }
-      fly(ok ? d : null);
+      setFlyingCover(ok ? d : null);
       /* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
       or onto a smaller one in its place when the card is not on screen. */
       if (zoom) {
@@ -359,35 +380,35 @@ function route() {
     $$('[data-r]').forEach(a =>
       a.classList.toggle(
         'on',
-        a.dataset.r === (V[name] ? name : 'home') ||
+        a.dataset.r === (PAGES[name] ? name : 'home') ||
           (name === 'album' && a.dataset.r === 'albums') ||
           (name === 'artist' && a.dataset.r === 'artists') ||
           (name === 'playlist' && a.dataset.r === 'playlists') ||
-          (a.dataset.r === 'library' && LIBV.has(name)),
+          (a.dataset.r === 'library' && LIBRARY_PAGES.has(name)),
       ),
     );
-    tinted = name === 'album' && shown.length ? pageTint(shown[0]) : null;
+    tinted = name === 'album' && listedTracks.length ? pageTint(listedTracks[0]) : null;
     if (name === 'add') initAdd();
     if (name === 'playlist') {
       const l = $('#view .list[data-pl]');
       if (l) {
         const pid = l.dataset.pl;
-        sortable(l, '.row', $('#main'), (f, t) => dropPl(pid, f, t));
+        sortable(l, '.row', $('#main'), (f, t) => movePlaylistTrack(pid, f, t));
       }
     }
     if (name === 'recap') $$('[data-count]').forEach(countUp);
-    cfBind($('#view'));
-    lzBind();
-    if (name === 'home') loadDisc();
-    if (name === 'home' && lib.length)
-      tintFor(lib[lib.length - 1]).then(c => {
+    bindTilt($('#view'));
+    lazyWatch();
+    if (name === 'home') loadDiscoveries();
+    if (name === 'home' && tracks.length)
+      tintFor(tracks[tracks.length - 1]).then(c => {
         const e = $('#hero');
         if (e) e.style.setProperty('--c', c);
       });
   };
   /* a page swiped away fades from where the finger left it, even without a cover to send back */
-  if (src || (VT && swipe)) {
-    fly(src);
+  if (src || (CAN_TRANSITION && swipe)) {
+    setFlyingCover(src);
     const H = document.documentElement;
     H.classList.add('vt');
     H.classList.toggle('vt-tap', !swipe);
@@ -404,13 +425,13 @@ function route() {
       }));
       t.finished.finally(() => {
         if (flight === t) {
-          land();
+          endFlight();
           H.classList.remove('vt', 'vt-tap');
         }
       });
     } catch (e) {
       H.classList.remove('vt', 'vt-tap');
-      land();
+      endFlight();
       render();
       bgSettled();
     }
@@ -422,37 +443,37 @@ function route() {
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.
    Each entry keeps its depth, and the generation of its root to spot entries left ahead by a tab change. */
-let depth = 0,
-  gen = Date.now(),
-  rootTo = null;
+let historyDepth = 0,
+  historyGeneration = Date.now(),
+  pendingRoot = null;
 if (history.state && history.state.d != null) {
-  depth = history.state.d;
-  gen = history.state.g;
-} else history.replaceState({ d: 0, g: gen }, '');
+  historyDepth = history.state.d;
+  historyGeneration = history.state.g;
+} else history.replaceState({ d: 0, g: historyGeneration }, '');
 function rootDone() {
-  if (rootTo === null) return;
-  const h = rootTo;
-  rootTo = null;
-  depth = 0;
-  gen = Date.now();
+  if (pendingRoot === null) return;
+  const h = pendingRoot;
+  pendingRoot = null;
+  historyDepth = 0;
+  historyGeneration = Date.now();
   navStack.length = 0;
-  history.replaceState({ d: 0, g: gen }, '', h);
+  history.replaceState({ d: 0, g: historyGeneration }, '', h);
   route();
 }
 function goRoot(h) {
-  if (rootTo !== null) {
-    rootTo = h;
+  if (pendingRoot !== null) {
+    pendingRoot = h;
     return;
   }
-  rootTo = h;
-  if (depth > 0) {
-    history.go(-depth);
+  pendingRoot = h;
+  if (historyDepth > 0) {
+    history.go(-historyDepth);
     setTimeout(rootDone, 600);
   } else rootDone();
 }
 /* typing a search changes the page in place instead of adding one entry per letter */
 function goSearch(h) {
-  if (rootTo !== null) rootTo = h;
+  if (pendingRoot !== null) pendingRoot = h;
   else if (!location.hash.startsWith('#search')) location.hash = h;
   else if (location.hash !== h) {
     history.replaceState(history.state, '', h);
@@ -461,17 +482,17 @@ function goSearch(h) {
   }
 }
 addEventListener('popstate', e => {
-  uaSlid = !!e.hasUAVisualTransition || (IOS && performance.now() - lastTap > 500);
+  browserSlid = !!e.hasUAVisualTransition || (IS_IOS && performance.now() - lastTap > 500);
   rootDone();
 });
 addEventListener('hashchange', () => {
   const st = history.state;
   if (!st || st.d == null) {
-    depth++;
-    history.replaceState({ d: depth, g: gen }, '');
+    historyDepth++;
+    history.replaceState({ d: historyDepth, g: historyGeneration }, '');
   } else {
-    depth = st.d;
-    if (depth > 0 && st.g !== gen) {
+    historyDepth = st.d;
+    if (historyDepth > 0 && st.g !== historyGeneration) {
       goRoot(lastHash);
       return;
     }
@@ -481,14 +502,14 @@ addEventListener('hashchange', () => {
 
 function setQueue(tr, startId) {
   autoIds.clear();
-  base = tr.slice();
-  queue = shuffle ? shuf(base, startId) : base.slice();
-  qi = Math.max(
+  listOrder = tr.slice();
+  queue = shuffle ? shuffled(listOrder, startId) : listOrder.slice();
+  queueIndex = Math.max(
     0,
     queue.findIndex(t => t.id === startId),
   );
 }
-function shuf(a, first) {
+function shuffled(a, first) {
   const r = a.slice();
   for (let i = r.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

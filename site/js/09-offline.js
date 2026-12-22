@@ -1,74 +1,74 @@
 /* Albums and playlists kept on the phone, to listen without the board (sw.js answers from them).
    bm_off maps each kept song to the file it was downloaded from, and bm_offc lists the albums and playlists kept,
    so that songs added to them later come too. The browser only offers caches to a secure page: HTTPS, or localhost. */
-const OFF_OK = 'caches' in window && isSecureContext && 'serviceWorker' in navigator;
-const OFF_CACHE = 'bm-music';
-let offMap = store.get('bm_off', {}),
-  offCol = store.get('bm_offc', []),
-  offJobs = [],
-  offBusy = false,
+const CAN_KEEP_OFFLINE = 'caches' in window && isSecureContext && 'serviceWorker' in navigator;
+const OFFLINE_CACHE = 'bm-music';
+let offlineFiles = store.get('bm_off', {}),
+  offlineCollections = store.get('bm_offc', []),
+  offlineJobs = [],
+  offlineBusy = false,
   boardDown = false;
-ic.dl = S('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>');
-const absUrl = p => new URL(p, location.href).href;
-function offSave() {
-  store.set('bm_off', offMap);
-  store.set('bm_offc', offCol);
+icons.dl = strokeIcon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>');
+const absoluteUrl = p => new URL(p, location.href).href;
+function saveOffline() {
+  store.set('bm_off', offlineFiles);
+  store.set('bm_offc', offlineCollections);
 }
 
 /* 'album:<key>' or 'playlist:<id>' */
-function offTracks(key) {
+function offlineTracks(key) {
   const i = key.indexOf(':'),
     kind = key.slice(0, i),
     id = key.slice(i + 1);
   if (kind === 'album') {
-    const a = albumsOf(lib).find(x => x.key === id);
+    const a = albumsOf(tracks).find(x => x.key === id);
     return a ? a.tracks : null;
   }
   if (kind === 'playlist') {
     const p = playlists.find(x => x.id === id);
-    return p ? pTracks(p) : null;
+    return p ? playlistTracks(p) : null;
   }
   return null;
 }
-function offState(key) {
-  const tr = offTracks(key) || [],
-    n = tr.filter(t => offMap[t.id] === fileOf(t)).length,
-    kept = offCol.includes(key);
-  return { n, total: tr.length, kept, busy: kept && n < tr.length && (offBusy || offJobs.length > 0) };
+function offlineState(key) {
+  const tr = offlineTracks(key) || [],
+    n = tr.filter(t => offlineFiles[t.id] === fileOf(t)).length,
+    kept = offlineCollections.includes(key);
+  return { n, total: tr.length, kept, busy: kept && n < tr.length && (offlineBusy || offlineJobs.length > 0) };
 }
-function offLabel(key) {
-  const s = offState(key);
+function offlineLabel(key) {
+  const s = offlineState(key);
   return s.busy
-    ? `${ic.dl}${s.n}/${s.total}`
+    ? `${icons.dl}${s.n}/${s.total}`
     : s.kept && s.n === s.total
-      ? `${ic.check}Downloaded`
-      : `${ic.dl}Download`;
+      ? `${icons.check}Downloaded`
+      : `${icons.dl}Download`;
 }
-const offBtn = key =>
-  OFF_OK
-    ? `<button class="btn dlb${offState(key).kept ? ' on' : ''}" data-dl="${esc(key)}">${offLabel(key)}</button>`
+const offlineButton = key =>
+  CAN_KEEP_OFFLINE
+    ? `<button class="btn dlb${offlineState(key).kept ? ' on' : ''}" data-dl="${escapeHtml(key)}">${offlineLabel(key)}</button>`
     : '';
 
 /* buttons and rows follow the downloads without the page being drawn again */
-function offPaint() {
+function paintOffline() {
   $$('[data-dl]').forEach(b => {
-    b.innerHTML = offLabel(b.dataset.dl);
-    b.classList.toggle('on', offCol.includes(b.dataset.dl));
+    b.innerHTML = offlineLabel(b.dataset.dl);
+    b.classList.toggle('on', offlineCollections.includes(b.dataset.dl));
   });
-  $$('#view .row').forEach(r => r.classList.toggle('dl', !!offMap[r.dataset.id]));
+  $$('#view .row').forEach(r => r.classList.toggle('dl', !!offlineFiles[r.dataset.id]));
 }
 function setBoardDown(v) {
   if (boardDown === v) return;
   boardDown = v;
   document.body.classList.toggle('cut', v);
-  if (v && Object.keys(offMap).length) toast('The board can’t be reached. Downloaded songs still play.');
-  if (!v) offRun();
+  if (v && Object.keys(offlineFiles).length) toast('The board can’t be reached. Downloaded songs still play.');
+  if (!v) runOfflineJobs();
 }
 
 /* Keeps one song on the phone, with its pictures. Returns false when the board is out of reach. */
-async function offKeep(cache, track, asked) {
+async function keepOffline(cache, track, asked) {
   const file = fileOf(track);
-  if (!file || offMap[track.id] === file) return true;
+  if (!file || offlineFiles[track.id] === file) return true;
   let r;
   try {
     r = await fetch(file, { cache: 'no-store' });
@@ -78,65 +78,65 @@ async function offKeep(cache, track, asked) {
     return false;
   }
   if (!r.ok) return true;
-  await cache.put(absUrl(file), r);
-  const old = offMap[track.id];
-  offMap[track.id] = file;
-  offSave();
-  if (old && old !== file) cache.delete(absUrl(old));
+  await cache.put(absoluteUrl(file), r);
+  const old = offlineFiles[track.id];
+  offlineFiles[track.id] = file;
+  saveOffline();
+  if (old && old !== file) cache.delete(absoluteUrl(old));
   for (const img of [track.cover, track.card, track.thumb]) if (img) cache.add(img).catch(() => {});
   return true;
 }
 
 /* one song at a time, so that playback keeps the Wi-Fi it needs */
-async function offRun(asked) {
-  if (offBusy || !OFF_OK || boardDown) return;
-  offBusy = true;
-  offPaint();
+async function runOfflineJobs(asked) {
+  if (offlineBusy || !CAN_KEEP_OFFLINE || boardDown) return;
+  offlineBusy = true;
+  paintOffline();
   try {
-    const cache = await caches.open(OFF_CACHE);
-    while (offJobs.length) {
-      if (!(await offKeep(cache, byId.get(offJobs[0].id) || offJobs[0], asked))) break;
-      offJobs.shift();
-      offPaint();
+    const cache = await caches.open(OFFLINE_CACHE);
+    while (offlineJobs.length) {
+      if (!(await keepOffline(cache, byId.get(offlineJobs[0].id) || offlineJobs[0], asked))) break;
+      offlineJobs.shift();
+      paintOffline();
     }
   } catch (e) {
     if (asked) toast('Download failed: ' + e.message);
   } finally {
-    offBusy = false;
-    offPaint();
+    offlineBusy = false;
+    paintOffline();
   }
 }
 
 /* songs wanted by the albums and playlists kept, fetched again when the board renamed their file */
-function offSync() {
-  if (!OFF_OK) return;
-  offCol = offCol.filter(k => offTracks(k));
+function syncOffline() {
+  if (!CAN_KEEP_OFFLINE) return;
+  offlineCollections = offlineCollections.filter(k => offlineTracks(k));
   const want = new Map();
-  offCol.forEach(k => offTracks(k).forEach(t => want.set(t.id, t)));
-  const gone = Object.keys(offMap).filter(id => !want.has(id));
+  offlineCollections.forEach(k => offlineTracks(k).forEach(t => want.set(t.id, t)));
+  const gone = Object.keys(offlineFiles).filter(id => !want.has(id));
   if (gone.length)
-    caches.open(OFF_CACHE).then(c =>
+    caches.open(OFFLINE_CACHE).then(c =>
       gone.forEach(id => {
-        c.delete(absUrl(offMap[id]));
-        delete offMap[id];
-        offSave();
+        c.delete(absoluteUrl(offlineFiles[id]));
+        delete offlineFiles[id];
+        saveOffline();
       }),
     );
-  offJobs = [...want.values()].filter(t => offMap[t.id] !== fileOf(t));
-  offSave();
-  offRun();
+  offlineJobs = [...want.values()].filter(t => offlineFiles[t.id] !== fileOf(t));
+  saveOffline();
+  runOfflineJobs();
 }
 
-async function offAdd(key) {
-  offCol.push(key);
-  offSave();
+async function addOffline(key) {
+  offlineCollections.push(key);
+  saveOffline();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  offSync();
-  offRun(true);
-  offPaint();
+  syncOffline();
+  runOfflineJobs(true);
+  paintOffline();
 }
-async function offRemove(key) {
-  const ok = await modal({
+async function removeOffline(key) {
+  const ok = await openModal({
     title: 'Remove the download?',
     html: '<p>The songs stay on the board. They will no longer play without it.</p>',
     actions: [
@@ -145,9 +145,9 @@ async function offRemove(key) {
     ],
   });
   if (!ok) return;
-  offCol = offCol.filter(k => k !== key);
-  offSync();
-  offPaint();
+  offlineCollections = offlineCollections.filter(k => k !== key);
+  syncOffline();
+  paintOffline();
   toast('Download removed');
 }
 
@@ -156,13 +156,13 @@ document.addEventListener('click', e => {
   if (b) {
     e.preventDefault();
     const k = b.dataset.dl;
-    offCol.includes(k) ? offRemove(k) : offAdd(k);
+    offlineCollections.includes(k) ? removeOffline(k) : addOffline(k);
     return;
   }
-  if (e.target.closest('[data-offclear]')) offClear();
+  if (e.target.closest('[data-offclear]')) clearOffline();
 });
-async function offClear() {
-  const ok = await modal({
+async function clearOffline() {
+  const ok = await openModal({
     title: 'Remove all downloads?',
     html: '<p>The songs stay on the board.</p>',
     actions: [
@@ -171,33 +171,33 @@ async function offClear() {
     ],
   });
   if (!ok) return;
-  offCol = [];
-  offMap = {};
-  offJobs = [];
-  offSave();
-  await caches.delete(OFF_CACHE);
+  offlineCollections = [];
+  offlineFiles = {};
+  offlineJobs = [];
+  saveOffline();
+  await caches.delete(OFFLINE_CACHE);
   toast('Downloads removed');
   rerender();
 }
 
 /* The library page lists what plays without the board */
-V.downloads = () => {
-  const tr = lib.filter(t => offMap[t.id]);
+PAGES.downloads = () => {
+  const tr = tracks.filter(t => offlineFiles[t.id]);
   setTimeout(async () => {
     const e = $('#offuse');
     if (e && navigator.storage && navigator.storage.estimate) {
       const s = await navigator.storage.estimate();
-      e.textContent = fmtSpace(Math.round((s.usage || 0) / 1048576)) + ' used on this phone';
+      e.textContent = formatSpace(Math.round((s.usage || 0) / 1048576)) + ' used on this phone';
     }
   }, 0);
   if (!tr.length)
     return `<h1 class="vt">Downloaded</h1><p class="sub">Open an album or a playlist and tap Download to listen to it without the board.</p>`;
-  return `<h1 class="vt">Downloaded</h1><p class="sub">${tr.length} song${tr.length === 1 ? '' : 's'} · <span id="offuse"></span></p>${actions()}${list(tr)}
-  <div class="btns" style="margin-top:22px"><button class="btn outred" data-offclear>${ic.trash}Remove all downloads</button></div>`;
+  return `<h1 class="vt">Downloaded</h1><p class="sub">${tr.length} song${tr.length === 1 ? '' : 's'} · <span id="offuse"></span></p>${playButtons()}${trackList(tr)}
+  <div class="btns" style="margin-top:22px"><button class="btn outred" data-offclear>${icons.trash}Remove all downloads</button></div>`;
 };
-PARENT.downloads = 'library';
-VTITLE.downloads = 'Downloaded';
-LIBV.add('downloads');
+PARENT_PAGE.downloads = 'library';
+PAGE_TITLES.downloads = 'Downloaded';
+LIBRARY_PAGES.add('downloads');
 
 addEventListener('offline', () => setBoardDown(true));
-addEventListener('online', () => loadLib());
+addEventListener('online', () => loadLibrary());

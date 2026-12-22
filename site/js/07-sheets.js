@@ -1,7 +1,7 @@
 /* Bottom sheets, menus, dialogs, editors and photo uploads. */
 /* bottom sheets slide out, and can be pulled down to close */
-function leave(w) {
-  if (!MQ.matches && !w.matches('.ctx')) {
+function closeSheet(w) {
+  if (!PHONE.matches && !w.matches('.ctx')) {
     w.remove();
     return;
   }
@@ -18,7 +18,7 @@ function pullable(w) {
     e => {
       g = null;
       if (
-        !MQ.matches ||
+        !PHONE.matches ||
         e.touches.length !== 1 ||
         b.scrollTop > 0 ||
         e.target.closest('input:not([type=radio]),textarea')
@@ -64,9 +64,9 @@ function pullable(w) {
   b.addEventListener('touchcancel', end);
 }
 function closeMenu() {
-  if (menuEl) {
-    leave(menuEl);
-    menuEl = null;
+  if (openMenuEl) {
+    closeSheet(openMenuEl);
+    openMenuEl = null;
   }
   $$('.more.open').forEach(b => b.classList.remove('open'));
 }
@@ -77,33 +77,33 @@ function openMenu(tid, rect, ctx) {
   ctx = ctx || {};
   /* the most used actions sit in a row at the top; the menu of the playing title only has the two links */
   const nav = [
-      ['artist', 'Artist', ic.user],
-      ['album', 'Album', ic.disc],
+      ['artist', 'Artist', icons.user],
+      ['album', 'Album', icons.disc],
     ],
-    from = cur() ? queueFrom() : '';
-  const top = ctx.nav ? [] : [['fav', 'Favourite', ic.heart, favs.has(t.id) ? 'on' : ''], ...nav];
+    from = currentTrack() ? queueFrom() : '';
+  const top = ctx.nav ? [] : [['fav', 'Favourite', icons.heart, favs.has(t.id) ? 'on' : ''], ...nav];
   const it = ctx.nav
     ? [
-        ['album', 'Go to album', ic.disc],
-        ['artist', 'Go to artist', ic.user],
+        ['album', 'Go to album', icons.disc],
+        ['artist', 'Go to artist', icons.user],
       ]
     : [
-        ['pl', 'Add to a playlist…', ic.list],
-        ['next', 'Play next', ic.pnext],
-        ['last', 'Play last', ic.plast, '', from && 'After ' + from],
+        ['pl', 'Add to a playlist…', icons.list],
+        ['next', 'Play next', icons.pnext],
+        ['last', 'Play last', icons.plast, '', from && 'After ' + from],
       ];
-  if (ctx.pl) it.push(['unpl', 'Remove from this playlist', ic.minus]);
-  if (!ctx.nav && t.url) it.push(['src', 'Open on YouTube', ic.ext]);
-  if (!ctx.nav) it.push(['edit', 'Edit info…', ic.edit], ['sep'], ['del', 'Delete song…', ic.trash, 'danger']);
+  if (ctx.pl) it.push(['unpl', 'Remove from this playlist', icons.minus]);
+  if (!ctx.nav && t.url) it.push(['src', 'Open on YouTube', icons.ext]);
+  if (!ctx.nav) it.push(['edit', 'Edit info…', icons.edit], ['sep'], ['del', 'Delete song…', icons.trash, 'danger']);
   const btn = x =>
     x[0] === 'sep'
       ? '<div class="sep" role="separator"></div>'
-      : `<button type="button" ${x[0] === 'fav' ? `role="menuitemcheckbox" aria-checked="${favs.has(t.id)}"` : 'role="menuitem"'} class="${x[3] || ''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}${x[4] ? `<small>${esc(x[4])}</small>` : ''}</span></button>`;
+      : `<button type="button" ${x[0] === 'fav' ? `role="menuitemcheckbox" aria-checked="${favs.has(t.id)}"` : 'role="menuitem"'} class="${x[3] || ''}" data-mi="${x[0]}">${x[2]}<span>${x[1]}${x[4] ? `<small>${escapeHtml(x[4])}</small>` : ''}</span></button>`;
   const w = document.createElement('div');
   w.className = 'menuw ctx';
-  w.innerHTML = `<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${esc(t.title)}">${top.length ? `<div class="mtop" role="none">${top.map(btn).join('')}</div>` : ''}${it.map(btn).join('')}</div>`;
+  w.innerHTML = `<div class="menu-bg"></div><div class="menu" role="menu" aria-label="Options for ${escapeHtml(t.title)}">${top.length ? `<div class="mtop" role="none">${top.map(btn).join('')}</div>` : ''}${it.map(btn).join('')}</div>`;
   document.body.appendChild(w);
-  menuEl = w;
+  openMenuEl = w;
   const m = $('.menu', w);
   /* under the button when there is room, else above it, else as low as it fits; it grows from the button */
   const vw = innerWidth,
@@ -132,7 +132,7 @@ function openMenu(tid, rect, ctx) {
       k = bs.indexOf(document.activeElement);
     bs[(k + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
   });
-  const f = TOUCH ? m : $('button', m);
+  const f = IS_TOUCH ? m : $('button', m);
   m.tabIndex = -1;
   f && f.focus({ preventScroll: true });
 }
@@ -140,12 +140,12 @@ function openChoice(title, items, rect, pick) {
   closeMenu();
   const w = document.createElement('div');
   w.className = 'menuw';
-  w.innerHTML = `<div class="menu-bg"></div><div class="menu" role="menu" aria-label="${esc(title)}"><div class="mh"><div><div class="t">${esc(title)}</div></div></div>${items.map(x => `<button type="button" role="menuitemradio" aria-checked="${!!x.on}" data-ci="${esc(x.id)}">${x.on ? ic.check : '<span class="ph"></span>'}<span>${esc(x.label)}</span></button>`).join('')}</div>`;
+  w.innerHTML = `<div class="menu-bg"></div><div class="menu" role="menu" aria-label="${escapeHtml(title)}"><div class="mh"><div><div class="t">${escapeHtml(title)}</div></div></div>${items.map(x => `<button type="button" role="menuitemradio" aria-checked="${!!x.on}" data-ci="${escapeHtml(x.id)}">${x.on ? icons.check : '<span class="ph"></span>'}<span>${escapeHtml(x.label)}</span></button>`).join('')}</div>`;
   document.body.appendChild(w);
-  menuEl = w;
+  openMenuEl = w;
   pullable(w);
   const m = $('.menu', w);
-  if (!MQ.matches) {
+  if (!PHONE.matches) {
     const vw = innerWidth,
       vh = innerHeight,
       mw = m.offsetWidth,
@@ -172,29 +172,29 @@ function openChoice(title, items, rect, pick) {
       k = bs.indexOf(document.activeElement);
     bs[(k + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
   });
-  const f = TOUCH ? m : $('[aria-checked=true]', m) || $('button', m);
+  const f = IS_TOUCH ? m : $('[aria-checked=true]', m) || $('button', m);
   m.tabIndex = -1;
   f && f.focus({ preventScroll: true });
 }
-function xfMenu(btn) {
+function crossfadeMenu(btn) {
   openChoice(
     'Crossfade',
-    [0, 2, 4, 6, 8, 12].map(n => ({ id: String(n), label: n ? n + ' seconds' : 'Off', on: xfade === n })),
+    [0, 2, 4, 6, 8, 12].map(n => ({ id: String(n), label: n ? n + ' seconds' : 'Off', on: crossfadeSeconds === n })),
     btn.getBoundingClientRect(),
     id => {
-      xfade = +id;
-      store.set('xf', xfade);
-      xfCancel();
-      xfUi();
-      toast(xfade ? 'Crossfade: ' + xfade + ' s' : 'Crossfade off');
+      crossfadeSeconds = +id;
+      store.set('xf', crossfadeSeconds);
+      cancelCrossfade();
+      showCrossfade();
+      toast(crossfadeSeconds ? 'Crossfade: ' + crossfadeSeconds + ' s' : 'Crossfade off');
     },
   );
 }
-function xfUi() {
+function showCrossfade() {
   ['#xfbtn', '#np-xf'].forEach(s => {
     const b = $(s);
-    b.classList.toggle('on', xfade > 0);
-    b.title = xfade ? 'Crossfade: ' + xfade + ' s' : 'Crossfade: off';
+    b.classList.toggle('on', crossfadeSeconds > 0);
+    b.title = crossfadeSeconds ? 'Crossfade: ' + crossfadeSeconds + ' s' : 'Crossfade: off';
   });
 }
 async function menuAction(a, t, ctx) {
@@ -207,12 +207,12 @@ async function menuAction(a, t, ctx) {
     return;
   }
   if (a === 'artist') {
-    npSet(false);
+    setNowPlaying(false);
     location.hash = '#artist/' + encodeURIComponent(t.artist || 'Unknown artist');
     return;
   }
   if (a === 'album') {
-    npSet(false);
+    setNowPlaying(false);
     location.hash = '#album/' + encodeURIComponent(albumKey(t));
     return;
   }
@@ -220,10 +220,10 @@ async function menuAction(a, t, ctx) {
     return adminDo(async () => {
       await api('playlists', {
         method: 'POST',
-        headers: JH,
+        headers: JSON_HEADERS,
         body: JSON.stringify({ action: 'remove', id: ctx.pl, track: t.id }),
       });
-      await loadLib();
+      await loadLibrary();
       rerender();
       toast('Removed from the playlist');
     });
@@ -231,10 +231,10 @@ async function menuAction(a, t, ctx) {
   if (a === 'del') return confirmDelete(t);
 }
 
-async function dropPl(pid, from, to) {
+async function movePlaylistTrack(pid, from, to) {
   const p = playlists.find(x => x.id === pid);
   if (!p) return;
-  const ids = pTracks(p).map(t => t.id),
+  const ids = playlistTracks(p).map(t => t.id),
     [m] = ids.splice(from, 1);
   ids.splice(to, 0, m);
   p.tracks = ids;
@@ -242,11 +242,11 @@ async function dropPl(pid, from, to) {
   await adminDo(async () => {
     await api('playlists', {
       method: 'POST',
-      headers: JH,
+      headers: JSON_HEADERS,
       body: JSON.stringify({ action: 'reorder', id: pid, tracks: ids }),
     });
   });
-  await loadLib();
+  await loadLibrary();
   rerender();
 }
 
@@ -255,21 +255,21 @@ function editTrack(t) {
   const opts = (id, vals) =>
     `<datalist id="${id}">${[...new Set(vals.filter(Boolean))]
       .sort((a, b) => a.localeCompare(b))
-      .map(v => `<option value="${esc(v)}">`)
+      .map(v => `<option value="${escapeHtml(v)}">`)
       .join('')}</datalist>`;
-  modal({
+  openModal({
     title: 'Edit info',
     html: `<p class="mdl-sub">Songs with the same artist and the same album name are grouped into one album.</p>
-  <label for="et-title">Title</label><input id="et-title" type="text" maxlength="200" value="${esc(t.title)}" autocomplete="off">
-  <label for="et-artist" style="margin-top:12px">Artist</label><input id="et-artist" type="text" maxlength="120" value="${esc(t.artist)}" list="et-arts" autocomplete="off">${opts(
+  <label for="et-title">Title</label><input id="et-title" type="text" maxlength="200" value="${escapeHtml(t.title)}" autocomplete="off">
+  <label for="et-artist" style="margin-top:12px">Artist</label><input id="et-artist" type="text" maxlength="120" value="${escapeHtml(t.artist)}" list="et-arts" autocomplete="off">${opts(
     'et-arts',
-    lib.map(x => x.artist),
+    tracks.map(x => x.artist),
   )}
-  <label for="et-album" style="margin-top:12px">Album</label><input id="et-album" type="text" maxlength="200" value="${esc(t.album || '')}" list="et-albs" placeholder="Leave empty to list it as its own album" autocomplete="off">${opts(
+  <label for="et-album" style="margin-top:12px">Album</label><input id="et-album" type="text" maxlength="200" value="${escapeHtml(t.album || '')}" list="et-albs" placeholder="Leave empty to list it as its own album" autocomplete="off">${opts(
     'et-albs',
-    lib.map(x => x.album),
+    tracks.map(x => x.album),
   )}
-  <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><button type="button" class="btn" id="et-dz">${ic.search}Search Deezer</button><span class="note" id="et-dzs" style="margin:0"></span></div>
+  <div style="display:flex;align-items:center;gap:12px;margin-top:14px"><button type="button" class="btn" id="et-dz">${icons.search}Search Deezer</button><span class="note" id="et-dzs" style="margin:0"></span></div>
   <label id="et-cvw" style="display:none;align-items:center;gap:10px;margin-top:12px"><input type="checkbox" id="et-cv" checked><img id="et-cvi" alt="" width="48" height="48" style="border-radius:6px"><span>Use the Deezer cover</span></label>`,
     actions: [
       { label: 'Cancel', cancel: true },
@@ -315,22 +315,22 @@ function editTrack(t) {
       if (!body.title || !body.artist) throw new Error('Title and artist can’t be empty.');
       if (st.cover && $('#et-cv', box).checked) body.cover_url = st.cover;
       if (st.aid && body.artist === st.aname) body.artist_id = st.aid;
-      return (await api('track', { method: 'POST', headers: JH, body: JSON.stringify(body) })).track;
+      return (await api('track', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) })).track;
     },
   }).then(async r => {
     if (!r || !r.id) return;
-    await loadLib();
+    await loadLibrary();
     rerender();
     toast('Info saved');
   });
 }
 
 async function confirmDelete(t) {
-  const ok = await modal({
+  const ok = await openModal({
     danger: true,
-    icon: ic.warn,
+    icon: icons.warn,
     title: 'Delete this song?',
-    html: `<p>“<b>${esc(t.title)}</b>” by ${esc(t.artist)} will be removed from the library and from every playlist.</p><p class="note">It stays in the trash for 7 days, at the bottom of the Add page. It may go sooner if the board runs out of space.</p>`,
+    html: `<p>“<b>${escapeHtml(t.title)}</b>” by ${escapeHtml(t.artist)} will be removed from the library and from every playlist.</p><p class="note">It stays in the trash for 7 days, at the bottom of the Add page. It may go sooner if the board runs out of space.</p>`,
     actions: [
       { label: 'Cancel', cancel: true, focus: true },
       { label: 'Delete', cls: 'red', primary: true },
@@ -339,13 +339,13 @@ async function confirmDelete(t) {
   });
   if (ok) {
     const fav = favs.has(t.id);
-    purge(t.id);
-    toast('Song deleted. Tap to undo', () => untrash(ok.trash, fav));
-    await loadLib();
+    removeFromQueue(t.id);
+    toast('Song deleted. Tap to undo', () => restoreFromTrash(ok.trash, fav));
+    await loadLibrary();
     rerender();
   }
 }
-async function untrash(id, fav) {
+async function restoreFromTrash(id, fav) {
   try {
     const d = await api('trash', {
       method: 'POST',
@@ -354,10 +354,10 @@ async function untrash(id, fav) {
     });
     if (fav) {
       favs.add(d.track.id);
-      pdSave();
+      saveListening();
     }
     toast('“' + d.track.title + '” is back');
-    await loadLib();
+    await loadLibrary();
     rerender();
   } catch (e) {
     toast(e.message);
@@ -375,43 +375,47 @@ async function loadTrash() {
   el.hidden = !L.length;
   $('#trashl').innerHTML = L.map(
     x =>
-      `<div class="sr tr"><div class="m"><div><b>${esc(x.title)}</b></div><div class="note" style="margin:0">${esc(x.artist)} · ${x.days_left} day${x.days_left === 1 ? '' : 's'} left</div></div><button type="button" class="btn" data-untrash="${esc(x.id)}">Restore</button></div>`,
+      `<div class="sr tr"><div class="m"><div><b>${escapeHtml(x.title)}</b></div><div class="note" style="margin:0">${escapeHtml(x.artist)} · ${x.days_left} day${x.days_left === 1 ? '' : 's'} left</div></div><button type="button" class="btn" data-untrash="${escapeHtml(x.id)}">Restore</button></div>`,
   ).join('');
   $$('[data-untrash]', el).forEach(
     b =>
       (b.onclick = () => {
         b.disabled = true;
-        untrash(b.dataset.untrash).then(loadTrash);
+        restoreFromTrash(b.dataset.untrash).then(loadTrash);
       }),
   );
 }
 async function confirmDeletePlaylist(p) {
-  const ok = await modal({
+  const ok = await openModal({
     danger: true,
-    icon: ic.warn,
+    icon: icons.warn,
     title: 'Delete this playlist?',
-    html: `<p>The playlist “<b>${esc(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>`,
+    html: `<p>The playlist “<b>${escapeHtml(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>`,
     actions: [
       { label: 'Cancel', cancel: true, focus: true },
       { label: 'Delete playlist', cls: 'red', primary: true },
     ],
     submit: async box => {
-      await api('playlists', { method: 'POST', headers: JH, body: JSON.stringify({ action: 'delete', id: p.id }) });
+      await api('playlists', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action: 'delete', id: p.id }),
+      });
       return true;
     },
   });
   if (ok) {
     toast('Playlist deleted');
-    await loadLib();
+    await loadLibrary();
     if (location.hash === '#playlists') rerender();
     else location.hash = '#playlists';
   }
 }
 
 function pickPlaylist(t) {
-  modal({
+  openModal({
     title: 'Add to a playlist',
-    html: `<p class="mdl-sub">${esc(t.title)} · ${esc(t.artist)}</p><div class="pick"><button type="button" class="pickrow" data-new><div class="cv sm plus"><span>${ic.plus}</span></div><span class="pn">New playlist…</span></button>${playlists.map(p => `<button type="button" class="pickrow" data-pid="${esc(p.id)}">${plcv(p, 'sm')}<span class="pn">${esc(p.name)}<small>${pTracks(p).length} song${pTracks(p).length === 1 ? '' : 's'}</small></span>${p.tracks.includes(t.id) ? `<span class="ck">${ic.check}</span>` : ''}</button>`).join('')}</div>`,
+    html: `<p class="mdl-sub">${escapeHtml(t.title)} · ${escapeHtml(t.artist)}</p><div class="pick"><button type="button" class="pickrow" data-new><div class="cv sm plus"><span>${icons.plus}</span></div><span class="pn">New playlist…</span></button>${playlists.map(p => `<button type="button" class="pickrow" data-pid="${escapeHtml(p.id)}">${playlistCover(p, 'sm')}<span class="pn">${escapeHtml(p.name)}<small>${playlistTracks(p).length} song${playlistTracks(p).length === 1 ? '' : 's'}</small></span>${p.tracks.includes(t.id) ? `<span class="ck">${icons.check}</span>` : ''}</button>`).join('')}</div>`,
     actions: [{ label: 'Close', cancel: true }],
     setup: (box, close) =>
       box.addEventListener('click', e => {
@@ -425,10 +429,10 @@ function pickPlaylist(t) {
         adminDo(async () => {
           const r = await api('playlists', {
             method: 'POST',
-            headers: JH,
+            headers: JSON_HEADERS,
             body: JSON.stringify({ action: 'add', id: b.dataset.pid, track: t.id }),
           });
-          await loadLib();
+          await loadLibrary();
           toast(r.added ? `Added to “${r.playlist.name}”` : `Already in “${r.playlist.name}”`);
           if (/^#playlist\//.test(location.hash)) rerender();
         });
@@ -437,18 +441,18 @@ function pickPlaylist(t) {
 }
 function editPlaylist(p, thenAdd) {
   const st = { image: p ? p.image : PRESETS[0], file: null, url: '' };
-  modal({
+  openModal({
     title: p ? 'Edit playlist' : 'New playlist',
-    html: `<label for="plname">Name</label><input id="plname" type="text" maxlength="60" placeholder="My playlist" value="${esc(p ? p.name : '')}" autocomplete="off"${p ? '' : ' autofocus'}>
+    html: `<label for="plname">Name</label><input id="plname" type="text" maxlength="60" placeholder="My playlist" value="${escapeHtml(p ? p.name : '')}" autocomplete="off"${p ? '' : ' autofocus'}>
   <div class="lbl" style="margin-top:14px">Image</div>
-  <div class="plimg"><div class="pprev" id="pprev"></div><div class="pside"><div class="presets" id="presets">${PRESETS.map((x, i) => `<button type="button" data-ps="${x}" aria-label="Image ${i + 1}"><img src="${x}" alt=""></button>`).join('')}</div><div class="upl"><button type="button" class="btn" id="plup">${ic.plus}From my device</button><input type="file" id="plfile" accept="image/*" hidden></div></div></div>`,
+  <div class="plimg"><div class="pprev" id="pprev"></div><div class="pside"><div class="presets" id="presets">${PRESETS.map((x, i) => `<button type="button" data-ps="${x}" aria-label="Image ${i + 1}"><img src="${x}" alt=""></button>`).join('')}</div><div class="upl"><button type="button" class="btn" id="plup">${icons.plus}From my device</button><input type="file" id="plfile" accept="image/*" hidden></div></div></div>`,
     actions: [
       { label: 'Cancel', cancel: true },
       { label: p ? 'Save' : 'Create', cls: 'pri', primary: true },
     ],
     setup: box => {
       const draw = () => {
-        $('#pprev', box).innerHTML = plcv({
+        $('#pprev', box).innerHTML = playlistCover({
           name: $('#plname', box).value || '?',
           image: st.url || st.image,
           tracks: p ? p.tracks : [],
@@ -472,7 +476,7 @@ function editPlaylist(p, thenAdd) {
         const f = e.target.files[0];
         if (!f) return;
         try {
-          const b = await shrink(f, 600, true);
+          const b = await shrinkImage(f, 600, true);
           st.file = b;
           st.url = URL.createObjectURL(b);
           draw();
@@ -489,14 +493,14 @@ function editPlaylist(p, thenAdd) {
         pl = (
           await api('playlists', {
             method: 'POST',
-            headers: JH,
+            headers: JSON_HEADERS,
             body: JSON.stringify({ action: 'create', name, image: st.file ? '' : st.image }),
           })
         ).playlist;
       } else {
         const body = { action: 'update', id: p.id, name };
         if (!st.file && st.image !== p.image) body.image = st.image;
-        pl = (await api('playlists', { method: 'POST', headers: JH, body: JSON.stringify(body) })).playlist;
+        pl = (await api('playlists', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) })).playlist;
       }
       if (st.file)
         await api('playlist-image?id=' + encodeURIComponent(pl.id), {
@@ -507,14 +511,14 @@ function editPlaylist(p, thenAdd) {
       if (thenAdd)
         await api('playlists', {
           method: 'POST',
-          headers: JH,
+          headers: JSON_HEADERS,
           body: JSON.stringify({ action: 'add', id: pl.id, track: thenAdd.id }),
         });
       return { playlist: pl };
     },
   }).then(async r => {
     if (!r || !r.playlist) return;
-    await loadLib();
+    await loadLibrary();
     if (thenAdd) {
       toast(`Added to “${r.playlist.name}”`);
       if (/^#playlist/.test(location.hash)) rerender();
@@ -527,8 +531,8 @@ function editPlaylist(p, thenAdd) {
 }
 
 /* shrunk in the browser (800 px JPEG) before upload */
-let artTarget = '';
-function shrink(file, max, square) {
+let photoArtist = '';
+function shrinkImage(file, max, square) {
   max = max || 800;
   return new Promise((ok, ko) => {
     const u = URL.createObjectURL(file),
@@ -560,17 +564,17 @@ function shrink(file, max, square) {
   });
 }
 document.addEventListener('change', async e => {
-  if (e.target.id !== 'artfile' || !e.target.files[0] || !artTarget) return;
+  if (e.target.id !== 'artfile' || !e.target.files[0] || !photoArtist) return;
   try {
-    const b = await shrink(e.target.files[0]);
+    const b = await shrinkImage(e.target.files[0]);
     toast('Uploading photo…');
-    await api('artist-image?name=' + encodeURIComponent(artTarget), {
+    await api('artist-image?name=' + encodeURIComponent(photoArtist), {
       method: 'POST',
       headers: { 'Content-Type': 'image/jpeg' },
       body: b,
     });
     toast('Photo added');
-    await loadLib();
+    await loadLibrary();
     rerender();
   } catch (er) {
     toast(er.message);

@@ -1,5 +1,5 @@
 /* The queue, Autoplay, play counts and each profile's listening data. */
-let plays = {},
+let playCounts = {},
   counted = false;
 
 /* Autoplay: near the end of the queue, similar songs from the library are added after it, so the music goes on.
@@ -21,7 +21,7 @@ function similar(pool, seeds, n) {
   seeds.forEach(t => artistKeys(t).forEach(a => near.set(a, (near.get(a) || 0) + 1 / seeds.length)));
   const pls = playlists.map(p => new Set(p.tracks || [])).filter(p => [...ids].some(id => p.has(id)));
   const c = pool.map(t => {
-    const p = plays[t.id] || { n: 0, last: 0 },
+    const p = playCounts[t.id] || { n: 0, last: 0 },
       ar = artistKeys(t);
     return {
       t,
@@ -59,36 +59,38 @@ function similar(pool, seeds, n) {
   }
   return out;
 }
-function topUp() {
-  if (!endless || repeat || xf || !cur()) return;
-  const left = queue.length - qi - 1;
+function topUpQueue() {
+  if (!endless || repeat || crossfade || !currentTrack()) return;
+  const left = queue.length - queueIndex - 1;
   if (left >= AUTO_MIN) return;
   /* a song can come back once enough others have played since */
-  const skip = new Set(queue.slice(Math.max(0, qi - Math.min(20, Math.floor(lib.length / 2)))).map(t => t.id));
+  const skip = new Set(
+    queue.slice(Math.max(0, queueIndex - Math.min(20, Math.floor(tracks.length / 2)))).map(t => t.id),
+  );
   const add = similar(
-    lib.filter(t => !skip.has(t.id)),
-    queue.slice(Math.max(0, qi - 4), qi + 1),
+    tracks.filter(t => !skip.has(t.id)),
+    queue.slice(Math.max(0, queueIndex - 4), queueIndex + 1),
     AUTO_FILL - left,
   );
   if (!add.length) return;
   /* each song is in the queue once: the copy played earlier goes */
   const ids = new Set(add.map(t => t.id)),
-    c = cur();
+    c = currentTrack();
   queue = queue.filter(t => !ids.has(t.id));
-  base = base.filter(t => !ids.has(t.id));
-  qi = queue.indexOf(c);
+  listOrder = listOrder.filter(t => !ids.has(t.id));
+  queueIndex = queue.indexOf(c);
   add.forEach(t => autoIds.add(t.id));
   queue.push(...add);
 }
 /* position of the first added song still to come */
 const autoAt = () => {
-  const i = queue.findIndex((t, k) => k > qi && autoIds.has(t.id));
+  const i = queue.findIndex((t, k) => k > queueIndex && autoIds.has(t.id));
   return i < 0 ? queue.length : i;
 };
 function dropAuto() {
   const i = autoAt();
   if (i >= queue.length) return;
-  xfCancel();
+  cancelCrossfade();
   queue.splice(i).forEach(t => autoIds.delete(t.id));
 }
 function setEndless(v) {
@@ -96,59 +98,66 @@ function setEndless(v) {
   store.set('endless', v);
   if (v) repeat = 0;
   else dropAuto();
-  ui();
+  showTrack();
   saveResume(true);
   toast(v ? 'Autoplay on' : 'Autoplay off');
 }
 
-const PCOLORS = ['#ff0f33', '#ff9f0a', '#ffd60a', '#30d158', '#40c8e0', '#0a84ff', '#bf5af2', '#ff6482'];
+const PROFILE_COLORS = ['#ff0f33', '#ff9f0a', '#ffd60a', '#30d158', '#40c8e0', '#0a84ff', '#bf5af2', '#ff6482'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let profiles = [],
-  me = null,
-  PD = { favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 },
-  pushT = 0,
-  pdDirty = false,
+  profile = null,
+  listening = { favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 },
+  pushTimer = 0,
+  listeningDirty = false,
   lastFlush = 0,
-  lastCT = null;
-const localOnly = () => !me || me.id === 'local';
-const lum = c => {
+  lastPosition = null;
+const localOnly = () => !profile || profile.id === 'local';
+const luminance = c => {
   const n = parseInt(String(c).slice(1), 16),
     r = (n >> 16) & 255,
     g = (n >> 8) & 255,
     b = n & 255;
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 };
-const avStyle = c => `--pc:${c};--pt:${lum(c) > 0.68 ? '#1c1c1e' : '#fff'}`;
-const ini = n => Array.from(String(n || '?').trim())[0]?.toUpperCase() || '?';
-function pdLoadLocal() {
-  const c = store.get('pd:' + me.id, null);
-  PD = Object.assign({ favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 }, c || {});
-  const rs = store.get('rs:' + me.id, null);
-  if (rs && (!PD.resume || (rs.ts || 0) >= (PD.resume.ts || 0))) PD.resume = rs;
-  if (!PD.plays || typeof PD.plays !== 'object') PD.plays = {};
-  if (!PD.yr || typeof PD.yr !== 'object') PD.yr = {};
-  if (!Array.isArray(PD.hist)) PD.hist = [];
-  favs = new Set(PD.favs || []);
-  plays = PD.plays;
+const profileColors = c => `--pc:${c};--pt:${luminance(c) > 0.68 ? '#1c1c1e' : '#fff'}`;
+const initialOf = n => Array.from(String(n || '?').trim())[0]?.toUpperCase() || '?';
+function loadLocalListening() {
+  const c = store.get('pd:' + profile.id, null);
+  listening = Object.assign({ favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 }, c || {});
+  const rs = store.get('rs:' + profile.id, null);
+  if (rs && (!listening.resume || (rs.ts || 0) >= (listening.resume.ts || 0))) listening.resume = rs;
+  if (!listening.plays || typeof listening.plays !== 'object') listening.plays = {};
+  if (!listening.yr || typeof listening.yr !== 'object') listening.yr = {};
+  if (!Array.isArray(listening.hist)) listening.hist = [];
+  favs = new Set(listening.favs || []);
+  playCounts = listening.plays;
 }
-function pdSave() {
-  PD.favs = [...favs];
-  PD.plays = plays;
-  PD.ts = Date.now();
-  store.set('pd:' + me.id, PD);
+function saveListening() {
+  listening.favs = [...favs];
+  listening.plays = playCounts;
+  listening.ts = Date.now();
+  store.set('pd:' + profile.id, listening);
   schedulePush(3000);
 }
 function schedulePush(ms) {
   if (localOnly()) return;
-  clearTimeout(pushT);
-  pushT = setTimeout(() => pushNow(false), ms);
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => pushNow(false), ms);
 }
 async function pushNow(beacon) {
   if (localOnly()) return;
-  clearTimeout(pushT);
-  pushT = 0;
-  const body = JSON.stringify({ ts: PD.ts, favs: [...favs], plays, hist: PD.hist, resume: PD.resume, yr: PD.yr }),
-    url = 'api/profile-data?id=' + me.id;
+  clearTimeout(pushTimer);
+  pushTimer = 0;
+  const body = JSON.stringify({
+      ts: listening.ts,
+      favs: [...favs],
+      plays: playCounts,
+      hist: listening.hist,
+      resume: listening.resume,
+      yr: listening.yr,
+    }),
+    url = 'api/profile-data?id=' + profile.id;
   try {
     if (beacon && navigator.sendBeacon) navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }));
     else
@@ -167,7 +176,7 @@ async function syncProfile() {
   if (localOnly()) return {};
   let r;
   try {
-    const x = await fetch('api/profile-data?id=' + me.id, { cache: 'no-store' });
+    const x = await fetch('api/profile-data?id=' + profile.id, { cache: 'no-store' });
     if (x.status === 404) return { gone: true };
     if (!x.ok) return {};
     r = await x.json();
@@ -175,22 +184,22 @@ async function syncProfile() {
     return {};
   }
   const out = {};
-  if ((r.ts || 0) > (PD.ts || 0)) {
-    PD.favs = r.favs || [];
-    PD.plays = r.plays || {};
-    PD.hist = r.hist || [];
-    PD.yr = r.yr || {};
-    PD.ts = r.ts;
-    favs = new Set(PD.favs);
-    plays = PD.plays;
-    store.set('pd:' + me.id, PD);
+  if ((r.ts || 0) > (listening.ts || 0)) {
+    listening.favs = r.favs || [];
+    listening.plays = r.plays || {};
+    listening.hist = r.hist || [];
+    listening.yr = r.yr || {};
+    listening.ts = r.ts;
+    favs = new Set(listening.favs);
+    playCounts = listening.plays;
+    store.set('pd:' + profile.id, listening);
     out.main = true;
-  } else if ((r.ts || 0) < (PD.ts || 0)) schedulePush(500);
-  const lr = PD.resume,
+  } else if ((r.ts || 0) < (listening.ts || 0)) schedulePush(500);
+  const lr = listening.resume,
     rr = r.resume;
   if (rr && (!lr || (rr.ts || 0) > (lr.ts || 0))) {
-    PD.resume = rr;
-    store.set('rs:' + me.id, rr);
+    listening.resume = rr;
+    store.set('rs:' + profile.id, rr);
     out.resume = true;
   } else if (lr && (!rr || (lr.ts || 0) > (rr.ts || 0))) schedulePush(500);
   return out;
@@ -199,9 +208,9 @@ function applySync(r) {
   if (!r) return;
   if (r.main) {
     rerender();
-    ui();
+    showTrack();
   }
-  if (r.resume && audio.paused && !xf) restore(true);
+  if (r.resume && audio.paused && !crossfade) restorePosition(true);
 }
 async function resync() {
   if (localOnly()) return;
@@ -218,98 +227,98 @@ async function loadProfiles() {
   }
 }
 function renderMe() {
-  if (!me) return;
+  if (!profile) return;
   ['#me-av', '#me2-av'].forEach(s => {
     const e = $(s);
-    e.style.cssText = avStyle(me.color);
-    e.textContent = ini(me.name);
+    e.style.cssText = profileColors(profile.color);
+    e.textContent = initialOf(profile.name);
   });
-  $('#me-name').textContent = me.name;
+  $('#me-name').textContent = profile.name;
 }
 
 const dayKey = d =>
   d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-function yrOf() {
+function thisYear() {
   const y = String(new Date().getFullYear());
-  return PD.yr[y] || (PD.yr[y] = { sec: 0, n: 0, t: {}, ar: {}, h: Array(24).fill(0), d: {} });
+  return listening.yr[y] || (listening.yr[y] = { sec: 0, n: 0, t: {}, ar: {}, h: Array(24).fill(0), d: {} });
 }
 function addListen(dt) {
-  const y = yrOf(),
+  const y = thisYear(),
     n = new Date(),
     k = dayKey(n);
   y.sec += dt;
   y.h[n.getHours()] += dt;
   y.d[k] = (y.d[k] || 0) + dt;
-  pdDirty = true;
+  listeningDirty = true;
 }
 function bumpPlay(t) {
   const id = t.id,
-    p = plays[id] || (plays[id] = { n: 0, last: 0 });
+    p = playCounts[id] || (playCounts[id] = { n: 0, last: 0 });
   p.n++;
   p.last = Date.now();
-  const y = yrOf(),
+  const y = thisYear(),
     a = t.artist || 'Unknown artist';
   y.n++;
   y.t[id] = (y.t[id] || 0) + 1;
   y.ar[a] = (y.ar[a] || 0) + 1;
-  pdSave();
+  saveListening();
 }
 
 let restoring = false,
-  restoreFn = null,
+  restoreAction = null,
   lastSave = 0;
 function saveResume(force) {
-  const t = cur();
-  if (!t || restoring || !me) return;
+  const t = currentTrack();
+  if (!t || restoring || !profile) return;
   const n = Date.now();
   if (!force && n - lastSave < 3000) return;
   lastSave = n;
   let q = queue.map(x => x.id),
-    b = base.map(x => x.id),
-    i = qi;
+    b = listOrder.map(x => x.id),
+    i = queueIndex;
   if (q.length > 400) {
-    const st = Math.max(0, Math.min(qi - 50, q.length - 400));
+    const st = Math.max(0, Math.min(queueIndex - 50, q.length - 400));
     q = q.slice(st, st + 400);
-    i = qi - st;
+    i = queueIndex - st;
     b = q.filter(id => !autoIds.has(id));
   }
-  PD.resume = { q, b, i, t: +(audio.currentTime || 0).toFixed(1), sh: shuffle, rp: repeat, ts: n };
-  store.set('rs:' + me.id, PD.resume);
+  listening.resume = { q, b, i, t: +(audio.currentTime || 0).toFixed(1), sh: shuffle, rp: repeat, ts: n };
+  store.set('rs:' + profile.id, listening.resume);
   if (force) {
-    pdDirty = false;
-    PD.ts = n;
-    store.set('pd:' + me.id, PD);
+    listeningDirty = false;
+    listening.ts = n;
+    store.set('pd:' + profile.id, listening);
     schedulePush(1500);
-  } else if (pdDirty && n - lastFlush > 60000) {
+  } else if (listeningDirty && n - lastFlush > 60000) {
     lastFlush = n;
-    pdDirty = false;
-    PD.ts = n;
-    store.set('pd:' + me.id, PD);
+    listeningDirty = false;
+    listening.ts = n;
+    store.set('pd:' + profile.id, listening);
     schedulePush(8000);
   }
 }
-function restore(force) {
-  const r = PD.resume;
+function restorePosition(force) {
+  const r = listening.resume;
   if (!r || !Array.isArray(r.q)) return;
-  if (!force && cur()) return;
+  if (!force && currentTrack()) return;
   if (force && !audio.paused) return;
-  if (restoring && restoreFn) {
-    audio.removeEventListener('loadedmetadata', restoreFn);
+  if (restoring && restoreAction) {
+    audio.removeEventListener('loadedmetadata', restoreAction);
     restoring = false;
-    restoreFn = null;
+    restoreAction = null;
   }
-  xfCancel();
+  cancelCrossfade();
   const cid = r.q[r.i],
     t = byId.get(cid);
   if (!t) return;
   queue = r.q.map(id => byId.get(id)).filter(Boolean);
-  qi = queue.findIndex(x => x.id === cid);
-  if (qi < 0) return;
-  base = (r.b || r.q).map(id => byId.get(id)).filter(Boolean);
-  if (!base.length) base = queue.slice();
+  queueIndex = queue.findIndex(x => x.id === cid);
+  if (queueIndex < 0) return;
+  listOrder = (r.b || r.q).map(id => byId.get(id)).filter(Boolean);
+  if (!listOrder.length) listOrder = queue.slice();
   autoIds.clear();
   {
-    const own = new Set(base.map(t => t.id));
+    const own = new Set(listOrder.map(t => t.id));
     queue.forEach(t => {
       if (!own.has(t.id)) autoIds.add(t.id);
     });
@@ -318,12 +327,12 @@ function restore(force) {
   repeat = (r.rp | 0) % 3;
   restoring = true;
   audio.src = fileOf(t);
-  restoreFn = () => {
+  restoreAction = () => {
     restoring = false;
-    restoreFn = null;
+    restoreAction = null;
     bestEffort(() => (audio.currentTime = Math.max(0, Math.min(r.t || 0, (audio.duration || 1e9) - 1))));
   };
-  audio.addEventListener('loadedmetadata', restoreFn, { once: true });
+  audio.addEventListener('loadedmetadata', restoreAction, { once: true });
   /* show the position before the audio has loaded */
   const d = t.duration || 0,
     pp = d ? Math.min(1000, ((r.t || 0) / d) * 1000) : 0;
@@ -334,70 +343,70 @@ function restore(force) {
     const e = $(a);
     e.value = pp;
     e.style.setProperty('--p', pp / 10 + '%');
-    $(b).textContent = fmt(r.t || 0);
-    $(c).textContent = endT(c, d, r.t || 0);
+    $(b).textContent = formatTime(r.t || 0);
+    $(c).textContent = timeLabel(c, d, r.t || 0);
   });
-  ui();
+  showTrack();
 }
 function playTrack(t) {
   /* without the board, only downloaded songs play: go on to the next one */
-  if (boardDown && OFF_OK && !offMap[t.id]) {
-    const j = queue.findIndex((x, i) => i > qi && offMap[x.id]);
+  if (boardDown && CAN_KEEP_OFFLINE && !offlineFiles[t.id]) {
+    const j = queue.findIndex((x, i) => i > queueIndex && offlineFiles[x.id]);
     if (j < 0) {
       toast('Not downloaded, and the board can’t be reached.');
-      ui();
+      showTrack();
       return;
     }
-    qi = j;
+    queueIndex = j;
     t = queue[j];
   }
-  awake();
-  lastCT = null;
-  xfCancel();
+  keepAwake();
+  lastPosition = null;
+  cancelCrossfade();
   if (restoring) {
-    audio.removeEventListener('loadedmetadata', restoreFn);
+    audio.removeEventListener('loadedmetadata', restoreAction);
     restoring = false;
-    restoreFn = null;
+    restoreAction = null;
   }
   counted = false;
-  errRetry = '';
-  audio.src = srcOf(t);
+  retryFile = '';
+  audio.src = sourceOf(t);
   audio.play().catch(() => {});
-  ui();
+  showTrack();
   saveResume(true);
 }
 function playList(tr, id) {
   if (!tr.length) return;
   setQueue(tr, id || tr[0].id);
-  playTrack(cur());
+  playTrack(currentTrack());
 }
 function next(auto) {
   if (!queue.length) return;
-  if (qi + 1 < queue.length) {
-    qi++;
-    playTrack(cur());
+  if (queueIndex + 1 < queue.length) {
+    queueIndex++;
+    playTrack(currentTrack());
   } else if (repeat === 1) {
-    qi = 0;
-    playTrack(cur());
+    queueIndex = 0;
+    playTrack(currentTrack());
   } else if (auto) {
     audio.pause();
     audio.currentTime = 0;
-    ui();
+    showTrack();
   }
 }
 function prev() {
   if (!queue.length) return;
-  if (audio.currentTime > 3 || qi === 0) {
+  if (audio.currentTime > 3 || queueIndex === 0) {
     audio.currentTime = 0;
     return;
   }
-  qi--;
-  playTrack(cur());
+  queueIndex--;
+  playTrack(currentTrack());
 }
-function toggle() {
-  hap('soft');
-  if (!cur()) {
-    if (lib.length) playList(lib);
+function togglePlay() {
+  haptic('soft');
+  if (!currentTrack()) {
+    if (tracks.length) playList(tracks);
     return;
   }
   audio.paused ? resume() : audio.pause();
@@ -405,37 +414,37 @@ function toggle() {
 function setShuffle(v) {
   dropAuto();
   shuffle = v;
-  const c = cur();
-  if (c && autoIds.delete(c.id)) base.push(c);
+  const c = currentTrack();
+  if (c && autoIds.delete(c.id)) listOrder.push(c);
   if (queue.length) {
     if (shuffle) {
-      queue = shuf(base, c && c.id);
-      qi = 0;
+      queue = shuffled(listOrder, c && c.id);
+      queueIndex = 0;
     } else {
-      queue = base.slice();
-      qi = Math.max(
+      queue = listOrder.slice();
+      queueIndex = Math.max(
         0,
         queue.findIndex(t => c && t.id === c.id),
       );
     }
   }
-  ui();
+  showTrack();
 }
 /* haptics: vibration on Android, the switch control's tick on iPhone */
-let hapOn = store.get('hap', true);
-const _hl = document.createElement('label');
-_hl.setAttribute('aria-hidden', 'true');
-_hl.style.cssText = 'position:fixed;left:-99px;top:-99px;opacity:0;pointer-events:none';
-_hl.innerHTML = '<input type="checkbox" switch tabindex="-1" style="font-size:16px">';
-document.body.appendChild(_hl);
-function hap(k) {
-  if (!hapOn) return;
+let hapticsOn = store.get('hap', true);
+const hapticSwitch = document.createElement('label');
+hapticSwitch.setAttribute('aria-hidden', 'true');
+hapticSwitch.style.cssText = 'position:fixed;left:-99px;top:-99px;opacity:0;pointer-events:none';
+hapticSwitch.innerHTML = '<input type="checkbox" switch tabindex="-1" style="font-size:16px">';
+document.body.appendChild(hapticSwitch);
+function haptic(k) {
+  if (!hapticsOn) return;
   try {
     if (navigator.vibrate) {
       navigator.vibrate(k === 'hard' ? 20 : k === 'soft' ? 7 : 12);
       return;
     }
-    _hl.click();
+    hapticSwitch.click();
   } catch {
     // no vibration on this phone
   }

@@ -3,10 +3,10 @@
   const T = e => e.changedTouches[0];
   let g = null;
   const nc = $('#ncv');
-  np.addEventListener(
+  nowPlaying.addEventListener(
     'touchstart',
     e => {
-      if (e.touches.length !== 1 || !np.classList.contains('open')) return;
+      if (e.touches.length !== 1 || !nowPlaying.classList.contains('open')) return;
       const q = e.target.closest('.qpanel');
       if (e.target.closest('.prog,input[type=range],[data-grip]') || (q && q.scrollTop > 0)) return;
       g = {
@@ -16,12 +16,12 @@
         mode: '',
         dy: 0,
         dx: 0,
-        cover: !!e.target.closest('#ncv') && !np.classList.contains('q'),
+        cover: !!e.target.closest('#ncv') && !nowPlaying.classList.contains('q'),
       };
     },
     { passive: true },
   );
-  np.addEventListener(
+  nowPlaying.addEventListener(
     'touchmove',
     e => {
       if (!g) return;
@@ -31,7 +31,7 @@
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         g.mode = dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.2 ? 'v' : 'x';
         if (g.mode === 'v') {
-          g.p0 = npGrab();
+          g.p0 = grabSheet();
           g.y0 = dy;
         }
       }
@@ -47,14 +47,14 @@
         const a = Math.abs(dx) > 70 && ok;
         if (a !== g.armed) {
           g.armed = a;
-          if (a) hap('soft');
+          if (a) haptic('soft');
         }
         return;
       }
       if (g.mode !== 'v') return;
       e.preventDefault();
       g.dy = Math.max(0, dy);
-      npDraw(g.p0 - (dy - g.y0) / NP.h);
+      drawSheet(g.p0 - (dy - g.y0) / sheet.h);
     },
     { passive: false },
   );
@@ -78,17 +78,17 @@
         setTimeout(() => nc.classList.remove('snap'), 340);
         return;
       }
-      hap();
+      haptic();
       nc.style.transform = `translateX(${left ? -1 : 1}${Math.round(innerWidth * 0.7)}px) rotateY(${left ? -25 : 25}deg) scale(.85)`;
       nc.style.opacity = '0';
       setTimeout(() => {
         if (left) {
-          qi++;
+          queueIndex++;
         } else {
-          qi--;
+          queueIndex--;
         }
-        if (left && qi >= queue.length) qi = 0;
-        playTrack(cur());
+        if (left && queueIndex >= queue.length) queueIndex = 0;
+        playTrack(currentTrack());
         nc.classList.remove('snap');
         nc.style.transform = `translateX(${left ? 1 : -1}${Math.round(innerWidth * 0.5)}px) rotateY(${left ? 25 : -25}deg) scale(.85)`;
         requestAnimationFrame(() =>
@@ -104,22 +104,22 @@
     }
     if (m !== 'v') return;
     if (dy > 110 || (dy > 40 && v > 0.6)) {
-      hap();
-      npSet(false);
-    } else npGlide(1);
+      haptic();
+      setNowPlaying(false);
+    } else glideSheet(1);
   };
-  np.addEventListener('touchend', endNp);
-  np.addEventListener('touchcancel', endNp);
+  nowPlaying.addEventListener('touchend', endNp);
+  nowPlaying.addEventListener('touchcancel', endNp);
   const pl = $('#player'),
     info = $('#open-np');
   let s = null,
     lastSwipe = 0;
-  const canNext = () => qi + 1 < queue.length || (repeat === 1 && queue.length > 0),
-    canPrev = () => qi > 0;
+  const canNext = () => queueIndex + 1 < queue.length || (repeat === 1 && queue.length > 0),
+    canPrev = () => queueIndex > 0;
   pl.addEventListener(
     'touchstart',
     e => {
-      if (e.touches.length !== 1 || !cur() || e.target.closest('.prog,input[type=range]')) return;
+      if (e.touches.length !== 1 || !currentTrack() || e.target.closest('.prog,input[type=range]')) return;
       s = { x: T(e).clientX, y: T(e).clientY, t: Date.now(), mode: '', dx: 0 };
     },
     { passive: true },
@@ -134,23 +134,23 @@
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         s.mode = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : dy < 0 ? 'u' : 'y';
         if (s.mode === 'u') {
-          if (np.classList.contains('open')) {
+          if (nowPlaying.classList.contains('open')) {
             s = null;
             return;
           }
-          npQueue(false);
-          s.p0 = npGrab();
+          showQueuePanel(false);
+          s.p0 = grabSheet();
           s.y0 = dy;
         }
       }
       if (s.mode === 'u') {
         e.preventDefault();
         s.dy = Math.min(0, dy);
-        npDraw(s.p0 - (dy - s.y0) / NP.h);
+        drawSheet(s.p0 - (dy - s.y0) / sheet.h);
         const a = -s.dy > 90;
         if (a !== s.armed) {
           s.armed = a;
-          if (a) hap('soft');
+          if (a) haptic('soft');
         }
         return;
       }
@@ -161,7 +161,7 @@
         const a = Math.abs(dx) > 64 && (dx < 0 ? canNext() : canPrev());
         if (a !== s.armed) {
           s.armed = a;
-          if (a) hap('soft');
+          if (a) haptic('soft');
         }
       }
       const ok = dx < 0 ? canNext() : canPrev(),
@@ -184,14 +184,14 @@
       lastSwipe = Date.now();
       const go = -dyy > 90 || (-dyy > 30 && vy > 0.5);
       if (go) {
-        openNp();
-        hap();
-      } else npGlide(0);
+        openNowPlaying();
+        haptic();
+      } else glideSheet(0);
       return;
     }
     if (m !== 'h') return;
     lastSwipe = Date.now();
-    hap();
+    haptic();
     const left = dx < 0,
       go = (Math.abs(dx) > 64 || (Math.abs(dx) > 28 && v > 0.5)) && (left ? canNext() : canPrev());
     info.classList.add('sw');
@@ -204,12 +204,12 @@
     info.style.opacity = '0';
     setTimeout(() => {
       if (left) {
-        qi++;
+        queueIndex++;
       } else {
-        qi--;
+        queueIndex--;
       }
-      if (left && qi >= queue.length) qi = 0;
-      playTrack(cur());
+      if (left && queueIndex >= queue.length) queueIndex = 0;
+      playTrack(currentTrack());
       info.classList.remove('sw');
       info.style.transform = `translateX(${left ? 60 : -60}px)`;
       requestAnimationFrame(() =>
@@ -236,12 +236,11 @@
   );
 })();
 
-const CF = matchMedia('(max-width:760px)'),
-  CFOK = !matchMedia('(prefers-reduced-motion:reduce)').matches;
-const cfSeen = new WeakSet();
-let cfIO = null;
-function cfDraw(sh) {
-  if (!CF.matches) {
+const CAN_TILT = !matchMedia('(prefers-reduced-motion:reduce)').matches;
+const tiltSeen = new WeakSet();
+let tiltObserver = null;
+function drawTilt(sh) {
+  if (!PHONE.matches) {
     sh.querySelectorAll(':scope>.card').forEach(c => {
       c.style.transform = '';
       c.style.opacity = '';
@@ -278,22 +277,22 @@ function cfDraw(sh) {
     }
   });
 }
-function cfBind(root) {
-  if (!CFOK) return;
-  if (!cfIO)
-    cfIO = new IntersectionObserver(
+function bindTilt(root) {
+  if (!CAN_TILT) return;
+  if (!tiltObserver)
+    tiltObserver = new IntersectionObserver(
       es =>
         es.forEach(e => {
           e.target._cfOn = e.isIntersecting;
-          if (e.isIntersecting) cfDraw(e.target);
+          if (e.isIntersecting) drawTilt(e.target);
         }),
       { rootMargin: '100px 0px' },
     );
   (root || document).querySelectorAll('.shelf').forEach(sh => {
-    if (cfSeen.has(sh)) return;
-    cfSeen.add(sh);
+    if (tiltSeen.has(sh)) return;
+    tiltSeen.add(sh);
     sh.classList.add('cf');
-    cfIO.observe(sh);
+    tiltObserver.observe(sh);
     let raf = 0;
     sh.addEventListener(
       'scroll',
@@ -301,52 +300,52 @@ function cfBind(root) {
         if (raf || !sh._cfOn) return;
         raf = requestAnimationFrame(() => {
           raf = 0;
-          cfDraw(sh);
+          drawTilt(sh);
         });
       },
       { passive: true },
     );
-    cfDraw(sh);
+    drawTilt(sh);
   });
 }
-addEventListener('resize', () => $$('.shelf.cf').forEach(cfDraw), { passive: true });
-CF.addEventListener && CF.addEventListener('change', () => $$('.shelf.cf').forEach(cfDraw));
+addEventListener('resize', () => $$('.shelf.cf').forEach(drawTilt), { passive: true });
+PHONE.addEventListener && PHONE.addEventListener('change', () => $$('.shelf.cf').forEach(drawTilt));
 
-function keepImg(i) {
+function keepCover(i) {
   i.classList.add('ok');
   const k = i.getAttribute('src');
-  kept.delete(k);
-  kept.set(k, i);
-  if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value);
+  keptCovers.delete(k);
+  keptCovers.set(k, i);
+  if (keptCovers.size > KEPT_MAX) keptCovers.delete(keptCovers.keys().next().value);
 }
-function watchImg(i) {
+function watchCover(i) {
   if (i.classList.contains('known')) {
-    const k = kept.get(i.getAttribute('src'));
+    const k = keptCovers.get(i.getAttribute('src'));
     if (k && k !== i && !k.isConnected) {
       k.className = 'ok known';
       k.loading = 'eager';
       i.replaceWith(k);
-      keepImg(k);
+      keepCover(k);
     }
     return;
   }
   if (i.classList.contains('ok')) return;
-  if (i.complete && i.naturalWidth) keepImg(i);
-  else i.addEventListener('load', () => keepImg(i), { once: true });
+  if (i.complete && i.naturalWidth) keepCover(i);
+  else i.addEventListener('load', () => keepCover(i), { once: true });
 }
 new MutationObserver(ms =>
   ms.forEach(m =>
     m.addedNodes.forEach(n => {
       if (n.nodeType !== 1) return;
-      if (n.matches && n.matches('.cv img')) watchImg(n);
-      if (n.querySelectorAll) n.querySelectorAll('.cv img').forEach(watchImg);
+      if (n.matches && n.matches('.cv img')) watchCover(n);
+      if (n.querySelectorAll) n.querySelectorAll('.cv img').forEach(watchCover);
     }),
   ),
 ).observe(document.body, { childList: true, subtree: true });
 
-bind('#me', () => openMeMenu($('#me')));
-bind('#me2', () => openMeMenu($('#me2')));
-$('#view').innerHTML = skel();
+onClick('#me', () => openMeMenu($('#me')));
+onClick('#me2', () => openMeMenu($('#me2')));
+$('#view').innerHTML = skeleton();
 (async function boot() {
   /* show the last known library at once, then catch up with the board */
   const m0 = store.get('bm_me', null),
@@ -354,18 +353,18 @@ $('#view').innerHTML = skel();
     early = !!(m0 && m0.id !== 'local' && c0);
   let sp = null;
   if (early) {
-    setLib(c0);
-    libRaw = JSON.stringify(c0);
-    me = m0;
-    pdLoadLocal();
+    setLibrary(c0);
+    libraryJson = JSON.stringify(c0);
+    profile = m0;
+    loadLocalListening();
     migrateLegacy();
     renderMe();
-    restore();
+    restorePosition();
     route();
-    ui();
+    showTrack();
     sp = syncProfile();
   }
-  const [changed, ok] = await Promise.all([loadLib(), loadProfiles()]);
+  const [changed, ok] = await Promise.all([loadLibrary(), loadProfiles()]);
   let m = m0;
   if (ok) {
     const fresh = m && profiles.find(x => x.id === m.id);
@@ -376,23 +375,23 @@ $('#view').innerHTML = skel();
       m = p;
     }
     if (m) store.set('bm_me', { id: m.id, name: m.name, color: m.color });
-  } else if (!m) m = { id: 'local', name: 'Guest', color: PCOLORS[5] };
+  } else if (!m) m = { id: 'local', name: 'Guest', color: PROFILE_COLORS[5] };
   if (early && (!m || m.id !== m0.id)) {
     if (!m) store.set('bm_me', null);
     location.reload();
     return;
   }
-  me = m;
-  if (!me) me = { id: 'local', name: 'Guest', color: PCOLORS[5] };
+  profile = m;
+  if (!profile) profile = { id: 'local', name: 'Guest', color: PROFILE_COLORS[5] };
   if (early) {
     renderMe();
     if (changed || m.name !== m0.name || m.color !== m0.color) {
       rerender();
-      ui();
+      showTrack();
     }
     sp.then(applySync);
   } else {
-    pdLoadLocal();
+    loadLocalListening();
     migrateLegacy();
     renderMe();
     sp = syncProfile();
@@ -402,15 +401,15 @@ $('#view').innerHTML = skel();
       location.reload();
       return;
     }
-    restore();
+    restorePosition();
     route();
-    ui();
+    showTrack();
     if (first === null) sp.then(applySync);
     else if (first.main) {
-      ui();
+      showTrack();
     }
   }
-  if (OFF_OK) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (CAN_KEEP_OFFLINE) navigator.serviceWorker.register('sw.js').catch(() => {});
   checkUpdate();
   setTimeout(
     () =>
