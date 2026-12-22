@@ -240,205 +240,228 @@ $('#main').addEventListener(
   },
   { passive: true },
 );
-function route() {
-  const h = decodeURIComponent(location.hash.slice(1) || 'home'),
-    i = h.indexOf('/');
-  const name = i < 0 ? h : h.slice(0, i);
+/* What the address names: the page, its argument (an album key, a search...), and the key of what it shows */
+function parseHash() {
   const raw = location.hash.slice(1),
-    ri = raw.indexOf('/'),
-    rarg = ri < 0 ? '' : decodeURIComponent(raw.slice(ri + 1));
+    cut = raw.indexOf('/'),
+    name = pageName(decodeURIComponent(raw || 'home')),
+    arg = cut < 0 ? '' : decodeURIComponent(raw.slice(cut + 1));
+  return { name, arg, hash: location.hash || '#home', key: name + '\u0001' + (name === 'search' ? '' : arg) };
+}
+function rememberScroll(hash) {
+  scrollMemo.set(hash, {
+    y: $('#main').scrollTop,
+    x: $$('#view .shelf').map(e => e.scrollLeft),
+    n: lazyLists.map(l => l.n),
+  });
+}
+/* the cover that flies: opening, from the tapped card to the cover of the page; closing, from that cover back to its card */
+function flyingSource(nav) {
+  if (!CAN_TRANSITION || !nav.changed || !nav.prev || nav.still) return null;
+  if (nav.opening) {
+    const card = cardFor(nav.hash);
+    return card && $('.cv', card);
+  }
+  return nav.closing ? $('#view .dh>.cv') : null;
+}
+/* How the page changes: forward or back, swiped, slid by the browser, opened for the first time... */
+function describeVisit(target) {
+  const prev = lastHash,
+    changed = target.key !== lastPageKey;
+  if (changed && prev) rememberScroll(prev);
+  const fromParent = !browserSlid && navStack[navStack.length - 2] !== target.hash.slice(1);
+  if (KEEPS_UNDER && changed && prev && PARENT_PAGE[target.name] && fromParent) keepUnder(prev);
+  const direction = trackNav(target.hash.slice(1) || 'home'),
+    back = changed && direction === 'back';
+  lastHash = target.hash;
+  const nav = { ...target, prev, changed, back, still: changed && !!prev && browserSlid, swipe: changed && swiped };
+  browserSlid = swiped = false;
+  /* the entrance is for a first visit: played again, it reads as a flash */
+  nav.again = visited.has(target.key);
+  visited.add(target.key);
+  nav.opening = DETAIL_PAGES.has(target.name) && !back;
+  nav.closing = !nav.opening && DETAIL_PAGES.has(pageName(decodeURIComponent(prev.slice(1))));
+  nav.src = flyingSource(nav);
+  return nav;
+}
+/* where the page and its cover are on screen when the finger lets go of a zoom swipe */
+function zoomAtRelease(nav) {
+  const zoom =
+    nav.swipe && nav.closing && nav.src && zoomStart
+      ? { s: zoomStart, A: $('#main').getBoundingClientRect(), C: nav.src.getBoundingClientRect() }
+      : null;
+  zoomStart = 0;
+  if (zoom) $('#main').style.viewTransitionName = 'page';
+  return zoom;
+}
+function stopPageWork() {
   clearTimeout(jobTimer);
   if (youtubePreview) {
     youtubePreview.pause();
     youtubePreview = null;
   }
-  const hash = location.hash || '#home',
-    prev = lastHash,
-    main = $('#main');
-  const key = name + '\u0001' + (name === 'search' ? '' : rarg),
-    changed = key !== lastPageKey;
-  if (changed && prev)
-    scrollMemo.set(prev, {
-      y: main.scrollTop,
-      x: $$('#view .shelf').map(e => e.scrollLeft),
-      n: lazyLists.map(l => l.n),
-    });
-  if (
-    KEEPS_UNDER &&
-    changed &&
-    prev &&
-    PARENT_PAGE[name] &&
-    !browserSlid &&
-    navStack[navStack.length - 2] !== hash.slice(1)
-  )
-    keepUnder(prev);
-  const dir = trackNav(hash.slice(1) || 'home');
-  lastHash = hash;
-  const back = changed && dir === 'back',
-    still = changed && !!prev && browserSlid,
-    swipe = changed && swiped;
-  browserSlid = swiped = false;
-  /* the entrance is for a first visit: played again, it reads as a flash */
-  const again = visited.has(key);
-  visited.add(key);
-  /* opening: from the tapped card to the cover of the page; closing: from that cover back to its card */
-  const opening = DETAIL_PAGES.has(name) && !back,
-    closing = !opening && DETAIL_PAGES.has(pageName(decodeURIComponent(prev.slice(1))));
-  let src = null;
-  if (CAN_TRANSITION && changed && prev && !still) {
-    if (opening) {
-      const c = cardFor(hash);
-      src = c && $('.cv', c);
-    } else if (closing) src = $('#view .dh>.cv');
-  }
-  /* where the page and its cover are on screen when the finger lets go of a zoom swipe */
-  const zoom =
-    swipe && closing && src && zoomStart
-      ? { s: zoomStart, A: main.getBoundingClientRect(), C: src.getBoundingClientRect() }
-      : null;
-  zoomStart = 0;
-  if (zoom) main.style.viewTransitionName = 'page';
-  const render = () => {
-    if (changed) {
-      dockMin(false);
-      main.style.transform = '';
-      unzoom();
-      document.body.classList.toggle('bgcut', !!src || swipe || still);
-    }
-    const fn = PAGES[name] || PAGES.home,
-      v = $('#view');
-    /* a new search starts from the first part again */
-    lazyCounts = back
-      ? (scrollMemo.get(hash) || {}).n
-      : changed || (name === 'search' && lastQuery !== rarg)
-        ? null
-        : lazyLists.map(l => l.n);
-    lastQuery = rarg;
-    lazyLists = [];
-    let html = (PAGES[name] ? backButton(name) : '') + fn(rarg);
-    if (back || still) html = html.replaceAll(' loading="lazy"', ' decoding="sync"');
-    v.classList.toggle('still', back || still || !changed);
-    v.classList.toggle('stag', changed && !back && !still && !again);
-    v.classList.remove('enter');
-    v.innerHTML = html;
-    lastPageKey = key;
-    if (v.classList.contains('stag'))
-      $$('.grid,.shelf', v).forEach(g => [...g.children].slice(0, 12).forEach((c, i) => c.style.setProperty('--i', i)));
-    /* the search field stays in the page while typing: the back button and the title are moved above it */
-    const vb = $('#vback'),
-      vh = $('#vhead'),
-      b = $('.mback', v),
-      t = b ? b.nextElementSibling : v.firstElementChild;
-    vb.replaceChildren(...(b ? [b] : []));
-    vh.replaceChildren(...(t && t.matches('h1.vt') ? [t] : []));
-    document.body.dataset.v = PAGES[name] ? name : 'home';
-    if (name !== 'search') $('#q').value = $('#q2').value = '';
-    after();
-    if (changed) {
-      const m = back && scrollMemo.get(hash);
-      main.style.scrollBehavior = 'auto';
-      main.scrollTop = m ? m.y : 0;
-      main.style.scrollBehavior = '';
-      if (m)
-        $$('#view .shelf').forEach((e, i) => {
-          if (m.x[i]) {
-            e.scrollLeft = m.x[i];
-            drawTilt(e);
-          }
-        });
-      if (!src && !still && !swipe && !again) {
-        void v.offsetWidth;
-        v.classList.add('enter');
-      }
-    }
-    if (src) {
-      const c = opening ? null : cardFor(prev),
-        d = opening ? $('#view .dh>.cv') : c && $('.cv', c),
-        ok = d && inView(d);
-      if (ok && c) {
-        c.classList.add('vt-hero');
-        c.style.transform = '';
-        c.style.opacity = '';
-      }
-      setFlyingCover(ok ? d : null);
-      /* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
-      or onto a smaller one in its place when the card is not on screen. */
-      if (zoom) {
-        const { s, A, C } = zoom,
-          T = ok
-            ? d.getBoundingClientRect()
-            : { left: C.left + C.width * 0.2, top: C.top + C.width * 0.2, width: C.width * 0.6 },
-          k = T.width / C.width,
-          r = document.documentElement.style;
-        r.setProperty('--zk', k);
-        r.setProperty('--zx', (T.left - A.left - k * (C.left - A.left)) / s + 'px');
-        r.setProperty('--zy', (T.top - A.top - k * (C.top - A.top)) / s + 'px');
-      }
-    }
-  };
-  const after = () => {
-    $$('[data-r]').forEach(a =>
-      a.classList.toggle(
-        'on',
-        a.dataset.r === (PAGES[name] ? name : 'home') ||
-          (name === 'album' && a.dataset.r === 'albums') ||
-          (name === 'artist' && a.dataset.r === 'artists') ||
-          (name === 'playlist' && a.dataset.r === 'playlists') ||
-          (a.dataset.r === 'library' && LIBRARY_PAGES.has(name)),
-      ),
-    );
-    tinted = name === 'album' && listedTracks.length ? pageTint(listedTracks[0]) : null;
-    if (name === 'add') initAdd();
-    if (name === 'playlist') {
-      const l = $('#view .list[data-pl]');
-      if (l) {
-        const pid = l.dataset.pl;
-        sortable(l, '.row', $('#main'), (f, t) => movePlaylistTrack(pid, f, t));
-      }
-    }
-    if (name === 'recap') $$('[data-count]').forEach(countUp);
-    bindTilt($('#view'));
-    lazyWatch();
-    if (name === 'home') loadDiscoveries();
-    if (name === 'home' && tracks.length)
-      tintFor(tracks[tracks.length - 1]).then(c => {
-        const e = $('#hero');
-        if (e) e.style.setProperty('--c', c);
-      });
-  };
-  /* a page swiped away fades from where the finger left it, even without a cover to send back */
-  if (src || (CAN_TRANSITION && swipe)) {
-    setFlyingCover(src);
-    const H = document.documentElement;
-    H.classList.add('vt');
-    H.classList.toggle('vt-tap', !swipe);
-    /* Safari flies the cover without the tilt of its card: a card of a tilted shelf goes flat while its cover leaves */
-    const sc = opening && src && src.closest('.shelf.cf>.card');
-    if (sc) {
-      sc.style.transform = '';
-      sc.style.opacity = '';
-    }
-    try {
-      const t = (flight = document.startViewTransition(() => {
-        render();
-        return bgSettled(back ? settle() : null);
-      }));
-      t.finished.finally(() => {
-        if (flight === t) {
-          endFlight();
-          H.classList.remove('vt', 'vt-tap');
-        }
-      });
-    } catch (e) {
-      H.classList.remove('vt', 'vt-tap');
-      endFlight();
-      render();
-      bgSettled();
-    }
-  } else {
-    render();
+}
+function route() {
+  stopPageWork();
+  const nav = describeVisit(parseHash());
+  nav.zoom = zoomAtRelease(nav);
+  if (nav.src || (CAN_TRANSITION && nav.swipe)) transition(nav);
+  else {
+    render(nav);
     bgSettled();
   }
+}
+/* a page swiped away fades from where the finger left it, even without a cover to send back */
+function transition(nav) {
+  setFlyingCover(nav.src);
+  const root = document.documentElement;
+  root.classList.add('vt');
+  root.classList.toggle('vt-tap', !nav.swipe);
+  /* Safari flies the cover without the tilt of its card: a card of a tilted shelf goes flat while its cover leaves */
+  const tilted = nav.opening && nav.src && nav.src.closest('.shelf.cf>.card');
+  if (tilted) {
+    tilted.style.transform = '';
+    tilted.style.opacity = '';
+  }
+  try {
+    const t = (flight = document.startViewTransition(() => {
+      render(nav);
+      return bgSettled(nav.back ? settle() : null);
+    }));
+    t.finished.finally(() => {
+      if (flight === t) {
+        endFlight();
+        root.classList.remove('vt', 'vt-tap');
+      }
+    });
+  } catch {
+    // a transition already running: the page changes without one
+    root.classList.remove('vt', 'vt-tap');
+    endFlight();
+    render(nav);
+    bgSettled();
+  }
+}
+function render(nav) {
+  if (nav.changed) {
+    dockMin(false);
+    $('#main').style.transform = '';
+    unzoom();
+    document.body.classList.toggle('bgcut', !!nav.src || nav.swipe || nav.still);
+  }
+  drawPage(nav);
+  placeHeading($('#view'));
+  document.body.dataset.v = PAGES[nav.name] ? nav.name : 'home';
+  if (nav.name !== 'search') $('#q').value = $('#q2').value = '';
+  afterRender(nav.name);
+  if (nav.changed) restoreScroll(nav);
+  if (nav.src) landCover(nav);
+}
+function drawPage(nav) {
+  const { name, arg, back, still, changed } = nav,
+    view = $('#view');
+  /* a new search starts from the first part again */
+  lazyCounts = back
+    ? (scrollMemo.get(nav.hash) || {}).n
+    : changed || (name === 'search' && lastQuery !== arg)
+      ? null
+      : lazyLists.map(l => l.n);
+  lastQuery = arg;
+  lazyLists = [];
+  let html = (PAGES[name] ? backButton(name) : '') + (PAGES[name] || PAGES.home)(arg);
+  if (back || still) html = html.replaceAll(' loading="lazy"', ' decoding="sync"');
+  view.classList.toggle('still', back || still || !changed);
+  view.classList.toggle('stag', changed && !back && !still && !nav.again);
+  view.classList.remove('enter');
+  view.innerHTML = html;
+  lastPageKey = nav.key;
+  if (view.classList.contains('stag'))
+    $$('.grid,.shelf', view).forEach(g =>
+      [...g.children].slice(0, 12).forEach((c, i) => c.style.setProperty('--i', i)),
+    );
+}
+/* the search field stays in the page while typing: the back button and the title are moved above it */
+function placeHeading(view) {
+  const back = $('.mback', view),
+    title = back ? back.nextElementSibling : view.firstElementChild;
+  $('#vback').replaceChildren(...(back ? [back] : []));
+  $('#vhead').replaceChildren(...(title && title.matches('h1.vt') ? [title] : []));
+}
+function restoreScroll(nav) {
+  const main = $('#main'),
+    view = $('#view'),
+    memo = nav.back && scrollMemo.get(nav.hash);
+  main.style.scrollBehavior = 'auto';
+  main.scrollTop = memo ? memo.y : 0;
+  main.style.scrollBehavior = '';
+  if (memo)
+    $$('#view .shelf').forEach((e, i) => {
+      if (!memo.x[i]) return;
+      e.scrollLeft = memo.x[i];
+      drawTilt(e);
+    });
+  if (!nav.src && !nav.still && !nav.swipe && !nav.again) {
+    void view.offsetWidth;
+    view.classList.add('enter');
+  }
+}
+/* the cover lands on the page's cover when opening, on its card when closing, if that one is on screen */
+function landCover(nav) {
+  const card = nav.opening ? null : cardFor(nav.prev),
+    target = nav.opening ? $('#view .dh>.cv') : card && $('.cv', card),
+    visible = target && inView(target);
+  if (visible && card) {
+    card.classList.add('vt-hero');
+    card.style.transform = '';
+    card.style.opacity = '';
+  }
+  setFlyingCover(visible ? target : null);
+  if (nav.zoom) mapZoom(nav.zoom, visible ? target : null);
+}
+/* The snapshot of the page keeps the scale it had under the finger: map its cover onto the card's cover,
+   or onto a smaller one in its place when the card is not on screen. */
+function mapZoom({ s, A, C }, target) {
+  const T = target
+      ? target.getBoundingClientRect()
+      : { left: C.left + C.width * 0.2, top: C.top + C.width * 0.2, width: C.width * 0.6 },
+    k = T.width / C.width,
+    style = document.documentElement.style;
+  style.setProperty('--zk', k);
+  style.setProperty('--zx', (T.left - A.left - k * (C.left - A.left)) / s + 'px');
+  style.setProperty('--zy', (T.top - A.top - k * (C.top - A.top)) / s + 'px');
+}
+/* the menu entry that stays lit on a page of its own */
+const NAV_PARENT = { album: 'albums', artist: 'artists', playlist: 'playlists' };
+function highlightNav(name) {
+  const page = PAGES[name] ? name : 'home';
+  $$('[data-r]').forEach(a => {
+    const r = a.dataset.r;
+    a.classList.toggle('on', r === page || NAV_PARENT[name] === r || (r === 'library' && LIBRARY_PAGES.has(name)));
+  });
+}
+function afterRender(name) {
+  highlightNav(name);
+  tinted = name === 'album' && listedTracks.length ? pageTint(listedTracks[0]) : null;
+  if (name === 'add') initAdd();
+  if (name === 'playlist') makePlaylistSortable();
+  if (name === 'recap') $$('[data-count]').forEach(countUp);
+  bindTilt($('#view'));
+  lazyWatch();
+  if (name === 'home') tintHome();
+}
+function makePlaylistSortable() {
+  const list = $('#view .list[data-pl]');
+  if (!list) return;
+  const pid = list.dataset.pl;
+  sortable(list, '.row', $('#main'), (from, to) => movePlaylistTrack(pid, from, to));
+}
+function tintHome() {
+  loadDiscoveries();
+  if (!tracks.length) return;
+  tintFor(tracks[tracks.length - 1]).then(c => {
+    const hero = $('#hero');
+    if (hero) hero.style.setProperty('--c', c);
+  });
 }
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.

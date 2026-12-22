@@ -1,191 +1,155 @@
 /* Taps, long presses, swipes on rows and pages, the tab bar and search. */
-document.addEventListener('click', async e => {
-  const g = s => e.target.closest(s);
-  let x;
-  if (location.hash.startsWith('#search/') && g('#view .row,#view .card'))
+async function editProfile() {
+  const saved = await profileModal(profiles.find(q => q.id === profile.id) || profile);
+  if (!saved) return;
+  if (saved.deleted) {
+    location.reload();
+    return;
+  }
+  await loadProfiles();
+  profile = Object.assign({}, profile, saved);
+  store.set('bm_me', { id: profile.id, name: profile.name, color: profile.color });
+  renderMe();
+  rerender();
+  toast('Profile saved');
+}
+async function refreshArtistPhoto(button) {
+  const name = button.dataset.artref;
+  button.disabled = true;
+  toast('Looking for a photo of ' + name + '…');
+  try {
+    const r = await api('artist-photo-refresh?name=' + encodeURIComponent(name), { method: 'POST' });
+    toast('Photo updated (' + r.source + ')');
+    await loadLibrary();
+    rerender();
+  } catch (er) {
+    toast(er.message);
+    button.disabled = false;
+  }
+}
+async function removeArtistPhoto(button) {
+  try {
+    await api('artist-image?name=' + encodeURIComponent(button.dataset.artdel), { method: 'DELETE' });
+    toast('Photo removed');
+    await loadLibrary();
+    rerender();
+  } catch (er) {
+    toast(er.message);
+  }
+}
+async function clearPageErrors() {
+  try {
+    await api('page-error', { method: 'DELETE' });
+    loadHealth();
+  } catch (er) {
+    toast(er.message);
+  }
+}
+/* a YouTube video goes into the board's download queue */
+async function queueDownload(button, video) {
+  if (!video) return false;
+  button.disabled = true;
+  try {
+    await api('add', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ source: 'youtube', url: video.url }),
+    });
+    button.textContent = 'Queued';
+    toast('Download started: ' + video.title);
+    return true;
+  } catch (er) {
+    button.disabled = false;
+    toast(er.message);
+    return false;
+  }
+}
+const discovery = index => ((discoveries || {}).results || [])[+index];
+function shuffleAll(button) {
+  const list = button.hasAttribute('data-all') ? tracks : listedTracks;
+  shuffle = true;
+  playList(list, list[Math.floor(Math.random() * list.length)].id);
+}
+function openTrackMenu(button, e) {
+  e.stopPropagation();
+  const list = button.closest('.list');
+  button.classList.add('open');
+  openMenu(button.dataset.more, button.getBoundingClientRect(), { pl: list && list.dataset.pl });
+}
+function editHistory(remove) {
+  listening.hist = remove ? searchHistory().filter(q => q !== remove) : [];
+  saveListening();
+  rerender();
+}
+const findPlaylist = id => playlists.find(p => p.id === id);
+/* What a tap does, by the attribute of the element tapped or of one of its parents. The first match wins, so the
+   buttons inside a row come before the row itself. */
+const TAP_ACTIONS = [
+  ['[data-back]', b => (historyDepth > 0 ? history.back() : goRoot('#' + b.dataset.back))],
+  [
+    '[data-discr]',
+    b => {
+      b.disabled = true;
+      b.textContent = 'Searching…';
+      loadDiscoveries(true);
+    },
+  ],
+  [
+    '[data-noinst]',
+    b => {
+      store.set('bm_noinst', true);
+      b.closest('.inst').remove();
+    },
+  ],
+  ['[data-hist]', b => setSearch(b.dataset.hist)],
+  ['[data-histdel]', b => editHistory(b.dataset.histdel)],
+  ['[data-histclear]', () => editHistory(null)],
+  [
+    '[data-fav]',
+    (b, e) => {
+      e.stopPropagation();
+      toggleFav(b.dataset.fav);
+    },
+  ],
+  ['[data-more]', openTrackMenu],
+  ['[data-acswitch]', switchProfile],
+  ['[data-acedit]', editProfile],
+  ['[data-newpl]', () => editPlaylist(null)],
+  ['[data-editpl]', b => findPlaylist(b.dataset.editpl) && editPlaylist(findPlaylist(b.dataset.editpl))],
+  ['[data-delpl]', b => findPlaylist(b.dataset.delpl) && confirmDeletePlaylist(findPlaylist(b.dataset.delpl))],
+  [
+    '[data-artimg]',
+    b => {
+      photoArtist = b.dataset.artimg;
+      $('#artfile').value = '';
+      $('#artfile').click();
+    },
+  ],
+  ['[data-artref]', refreshArtistPhoto],
+  ['[data-perr]', clearPageErrors],
+  ['[data-artdel]', removeArtistPhoto],
+  [
+    '[data-playid]',
+    b => {
+      const t = byId.get(b.dataset.playid),
+        list = homeLists[b.dataset.ctx];
+      playList(list && list.length ? list : tracks.slice().reverse(), t && t.id);
+    },
+  ],
+  ['[data-playall]', () => playList(listedTracks)],
+  ['[data-shufall]', shuffleAll],
+  ['.row', b => byId.get(b.dataset.id) && playList(listedTracks, b.dataset.id)],
+  ['[data-dpv]', b => discovery(b.dataset.dpv) && window.open(discovery(b.dataset.dpv).url, '_blank', 'noopener')],
+  ['[data-dadd]', b => queueDownload(b, discovery(b.dataset.dadd))],
+  ['[data-addy]', async b => (await queueDownload(b, $('#yres').results[+b.dataset.addy])) && pollJobs()],
+];
+document.addEventListener('click', e => {
+  const on = selector => e.target.closest(selector);
+  if (location.hash.startsWith('#search/') && on('#view .row,#view .card'))
     addToHistory(decodeURIComponent(location.hash.slice(8)));
-  if (g('[data-grip]')) return;
-  if ((x = g('[data-back]'))) {
-    if (historyDepth > 0) history.back();
-    else goRoot('#' + x.dataset.back);
-    return;
-  }
-  if ((x = g('[data-discr]'))) {
-    x.disabled = true;
-    x.textContent = 'Searching…';
-    loadDiscoveries(true);
-    return;
-  }
-  if ((x = g('[data-noinst]'))) {
-    store.set('bm_noinst', true);
-    x.closest('.inst').remove();
-    return;
-  }
-  if ((x = g('[data-hist]'))) {
-    setSearch(x.dataset.hist);
-    return;
-  }
-  if ((x = g('[data-histdel]'))) {
-    listening.hist = searchHistory().filter(q => q !== x.dataset.histdel);
-    saveListening();
-    rerender();
-    return;
-  }
-  if (g('[data-histclear]')) {
-    listening.hist = [];
-    saveListening();
-    rerender();
-    return;
-  }
-  if ((x = g('[data-fav]'))) {
-    e.stopPropagation();
-    toggleFav(x.dataset.fav);
-    return;
-  }
-  if ((x = g('[data-more]'))) {
-    e.stopPropagation();
-    const l = x.closest('.list');
-    x.classList.add('open');
-    openMenu(x.dataset.more, x.getBoundingClientRect(), { pl: l && l.dataset.pl });
-    return;
-  }
-  if (g('[data-acswitch]')) {
-    switchProfile();
-    return;
-  }
-  if (g('[data-acedit]')) {
-    const p = profiles.find(q => q.id === profile.id) || profile,
-      r = await profileModal(p);
-    if (!r) return;
-    if (r.deleted) {
-      location.reload();
-      return;
-    }
-    await loadProfiles();
-    profile = Object.assign({}, profile, r);
-    store.set('bm_me', { id: profile.id, name: profile.name, color: profile.color });
-    renderMe();
-    rerender();
-    toast('Profile saved');
-    return;
-  }
-  if ((x = g('[data-newpl]'))) {
-    editPlaylist(null);
-    return;
-  }
-  if ((x = g('[data-editpl]'))) {
-    const p = playlists.find(q => q.id === x.dataset.editpl);
-    if (p) editPlaylist(p);
-    return;
-  }
-  if ((x = g('[data-delpl]'))) {
-    const p = playlists.find(q => q.id === x.dataset.delpl);
-    if (p) confirmDeletePlaylist(p);
-    return;
-  }
-  if ((x = g('[data-artimg]'))) {
-    photoArtist = x.dataset.artimg;
-    $('#artfile').value = '';
-    $('#artfile').click();
-    return;
-  }
-  if ((x = g('[data-artref]'))) {
-    const n = x.dataset.artref;
-    x.disabled = true;
-    toast('Looking for a photo of ' + n + '…');
-    try {
-      const r = await api('artist-photo-refresh?name=' + encodeURIComponent(n), { method: 'POST' });
-      toast('Photo updated (' + r.source + ')');
-      await loadLibrary();
-      rerender();
-    } catch (er) {
-      toast(er.message);
-      x.disabled = false;
-    }
-    return;
-  }
-  if (g('[data-perr]')) {
-    try {
-      await api('page-error', { method: 'DELETE' });
-      loadHealth();
-    } catch (er) {
-      toast(er.message);
-    }
-    return;
-  }
-  if ((x = g('[data-artdel]'))) {
-    try {
-      await api('artist-image?name=' + encodeURIComponent(x.dataset.artdel), { method: 'DELETE' });
-      toast('Photo removed');
-      await loadLibrary();
-      rerender();
-    } catch (er) {
-      toast(er.message);
-    }
-    return;
-  }
-  if ((x = g('[data-playid]'))) {
-    const t = byId.get(x.dataset.playid),
-      c = homeLists[x.dataset.ctx];
-    playList(c && c.length ? c : tracks.slice().reverse(), t && t.id);
-    return;
-  }
-  if ((x = g('[data-playall]'))) {
-    playList(listedTracks);
-    return;
-  }
-  if ((x = g('[data-shufall]'))) {
-    const tr = x.hasAttribute('data-all') ? tracks : listedTracks;
-    shuffle = true;
-    playList(tr, tr[Math.floor(Math.random() * tr.length)].id);
-    return;
-  }
-  if ((x = g('.row'))) {
-    const t = byId.get(x.dataset.id);
-    if (t) playList(listedTracks, t.id);
-    return;
-  }
-  if ((x = g('[data-dpv]'))) {
-    const t = ((discoveries || {}).results || [])[+x.dataset.dpv];
-    if (t) window.open(t.url, '_blank', 'noopener');
-    return;
-  }
-  if ((x = g('[data-dadd]'))) {
-    const t = ((discoveries || {}).results || [])[+x.dataset.dadd];
-    if (!t) return;
-    x.disabled = true;
-    try {
-      await api('add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'youtube', url: t.url }),
-      });
-      x.textContent = 'Queued';
-      toast('Download started: ' + t.title);
-    } catch (er) {
-      x.disabled = false;
-      toast(er.message);
-    }
-    return;
-  }
-  if ((x = g('[data-addy]'))) {
-    const r = $('#yres').results[+x.dataset.addy];
-    x.disabled = true;
-    try {
-      await api('add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'youtube', url: r.url }),
-      });
-      toast('Download started: ' + r.title);
-      x.textContent = 'Queued';
-      pollJobs();
-    } catch (er) {
-      toast(er.message);
-      x.disabled = false;
-    }
-    return;
-  }
+  if (on('[data-grip]')) return;
+  const match = TAP_ACTIONS.find(([selector]) => on(selector));
+  if (match) match[1](on(match[0]), e);
 });
 document.addEventListener('keydown', e => {
   const tg = e.target.tagName;
