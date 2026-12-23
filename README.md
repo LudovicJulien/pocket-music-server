@@ -25,7 +25,7 @@ The service uses only the Python standard library. yt-dlp, Node and ffmpeg are t
 - **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks. To go back, swipe right from the left edge, or from any part of a page that has no track or scrolling shelf under the finger.
 - **Profiles.** Up to 12 listeners. Each has their own favourites, play counts, resume position and yearly recap, stored on the board and synced across devices.
 - **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
-- **Offline listening.** Download an album or a playlist from its page and it plays without the board, at home with the board off or away from the Wi-Fi. The app itself opens without the board too, from what the phone kept. Songs added later to a downloaded playlist come along, and Library, Downloaded lists what is on the phone. Needs the secure address (see [HTTPS](#https)).
+- **Offline listening.** Download a song from its ⋯ menu, or an album or a playlist from its page, and it plays without the board, at home with the board off or away from the Wi-Fi. The app itself opens without the board too, from what the phone kept. Songs added later to a downloaded playlist come along, and Library, Downloaded lists what is on the phone. Needs the secure address (see [HTTPS](#https)).
 - **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
 - **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, alerts (a missing or outdated Node, for example), and the JavaScript errors phones ran into, with the page and the device. A red dot on the Add tab flags a serious problem.
 
@@ -124,7 +124,7 @@ With `"network": "tailscale"`, nginx answers only devices of your tailnet and th
 
 If Tailscale gives no certificate, `install.sh` stops before touching nginx and the app keeps answering as before. A timer (`beaglemusic-tailscale-cert.timer`) asks Tailscale for the certificate every night; Tailscale renews it a month before the end of its 90 days, and nginx reloads when it changes. The board's name in the tailnet appears in public certificate logs. To open the app to the home network again, set `"network": "lan"` and run `install.sh`.
 
-Phones see the new address as another site: add it to the home screen again, and download offline albums again. Profiles live on the board, so picking yours brings back favourites and history.
+Phones see the new address as another site: add it to the home screen again, and download your offline music again. Profiles live on the board, so picking yours brings back favourites and history.
 
 ### HTTPS
 

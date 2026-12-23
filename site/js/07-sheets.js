@@ -91,6 +91,7 @@ function openMenu(tid, rect, ctx) {
         ['pl', 'Add to a playlist…', icons.list],
         ['next', 'Play next', icons.pnext],
         ['last', 'Play last', icons.plast, '', from && 'After ' + from],
+        songOfflineItem(track),
       ];
   if (ctx.pl) it.push(['unpl', 'Remove from this playlist', icons.minus]);
   if (!ctx.nav && track.url) it.push(['src', 'Open on YouTube', icons.ext]);
@@ -201,6 +202,7 @@ async function menuAction(a, track, ctx) {
   if (a === 'pl') return pickPlaylist(track);
   if (a === 'next') return playNext(track);
   if (a === 'last') return playLast(track);
+  if (a === 'dl') return toggleSongOffline(track);
   if (a === 'fav') return toggleFav(track.id);
   if (a === 'src') {
     window.open(track.url, '_blank', 'noopener');

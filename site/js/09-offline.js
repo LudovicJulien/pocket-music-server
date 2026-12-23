@@ -1,6 +1,6 @@
-/* Albums and playlists kept on the phone, to listen without the board (sw.js answers from them).
-   bm_off maps each kept song to the file it was downloaded from, and bm_offc lists the albums and playlists kept,
-   so that songs added to them later come too. The browser only offers caches to a secure page: HTTPS, or localhost. */
+/* Songs, albums and playlists kept on the phone, to listen without the board (sw.js answers from them).
+   bm_off maps each kept song to the file it was downloaded from, and bm_offc lists what was asked for,
+   so that songs added later to an album or a playlist come too. The browser only offers caches to a secure page: HTTPS, or localhost. */
 const CAN_KEEP_OFFLINE = 'caches' in window && isSecureContext && 'serviceWorker' in navigator;
 const OFFLINE_CACHE = 'bm-music';
 let offlineFiles = store.get('bm_off', {}),
@@ -15,11 +15,13 @@ function saveOffline() {
   store.set('bm_offc', offlineCollections);
 }
 
-/* 'album:<key>' or 'playlist:<id>' */
+/* 'song:<id>', 'album:<key>' or 'playlist:<id>' */
+const songKey = track => 'song:' + track.id;
 function offlineTracks(key) {
   const i = key.indexOf(':'),
     kind = key.slice(0, i),
     id = key.slice(i + 1);
+  if (kind === 'song') return byId.has(id) ? [byId.get(id)] : null;
   if (kind === 'album') {
     const a = albumsOf(tracks).find(x => x.key === id);
     return a ? a.tracks : null;
@@ -48,6 +50,28 @@ const offlineButton = key =>
   CAN_KEEP_OFFLINE
     ? `<button class="btn dlb${offlineState(key).kept ? ' on' : ''}" data-dl="${escapeHtml(key)}">${offlineLabel(key)}</button>`
     : '';
+
+/* The song menu's entry. A song that came with an album or a playlist is removed there, not from its own menu. */
+function songOfflineItem(track) {
+  const key = songKey(track);
+  if (offlineCollections.includes(key))
+    return offlineFiles[track.id] === fileOf(track)
+      ? ['dl', 'Remove download', icons.minus]
+      : ['dl', 'Cancel download', icons.x];
+  const parent = offlineCollections.find(k => (offlineTracks(k) || []).some(t => t.id === track.id));
+  if (parent)
+    return ['dl', 'Keep on this phone', icons.dl, '', `Already comes with its ${parent.slice(0, parent.indexOf(':'))}`];
+  return ['dl', 'Download', icons.dl];
+}
+function toggleSongOffline(track) {
+  if (!CAN_KEEP_OFFLINE) return toast('Downloads need the secure address (https://) of the board.');
+  const key = songKey(track);
+  if (offlineCollections.includes(key)) return dropOffline(key);
+  addOffline(key);
+  if (offlineFiles[track.id] === fileOf(track)) toast('Kept on this phone');
+  else if (boardDown) toast('The board can’t be reached. The download will start once it answers.');
+  else toast(`Downloading “${track.title}”`);
+}
 
 /* buttons and rows follow the downloads without the page being drawn again */
 function paintOffline() {
@@ -95,8 +119,10 @@ async function runOfflineJobs(asked) {
   try {
     const cache = await caches.open(OFFLINE_CACHE);
     while (offlineJobs.length) {
-      if (!(await keepOffline(cache, byId.get(offlineJobs[0].id) || offlineJobs[0], asked))) break;
-      offlineJobs.shift();
+      const { id } = offlineJobs[0];
+      if (!(await keepOffline(cache, byId.get(id) || offlineJobs[0], asked))) break;
+      // the list may have been made again meanwhile, without this song or in another order
+      offlineJobs = offlineJobs.filter(t => t.id !== id);
       paintOffline();
     }
   } catch (e) {
@@ -107,32 +133,26 @@ async function runOfflineJobs(asked) {
   }
 }
 
-/* songs wanted by the albums and playlists kept, fetched again when the board renamed their file */
-function syncOffline() {
+/* songs wanted by what is kept, fetched again when the board renamed their file */
+function syncOffline(asked) {
   if (!CAN_KEEP_OFFLINE) return;
   offlineCollections = offlineCollections.filter(k => offlineTracks(k));
   const want = new Map();
   offlineCollections.forEach(k => offlineTracks(k).forEach(t => want.set(t.id, t)));
   const gone = Object.keys(offlineFiles).filter(id => !want.has(id));
-  if (gone.length)
-    caches.open(OFFLINE_CACHE).then(c =>
-      gone.forEach(id => {
-        c.delete(absoluteUrl(offlineFiles[id]));
-        delete offlineFiles[id];
-        saveOffline();
-      }),
-    );
+  const goneUrls = gone.map(id => absoluteUrl(offlineFiles[id]));
+  gone.forEach(id => delete offlineFiles[id]);
+  if (goneUrls.length) caches.open(OFFLINE_CACHE).then(c => goneUrls.forEach(url => c.delete(url)));
   offlineJobs = [...want.values()].filter(t => offlineFiles[t.id] !== fileOf(t));
   saveOffline();
-  runOfflineJobs();
+  runOfflineJobs(asked);
 }
 
-async function addOffline(key) {
+function addOffline(key) {
   offlineCollections.push(key);
   saveOffline();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  syncOffline();
-  runOfflineJobs(true);
+  syncOffline(true);
   paintOffline();
 }
 async function removeOffline(key) {
@@ -144,11 +164,14 @@ async function removeOffline(key) {
       { label: 'Remove', cls: 'red', primary: true },
     ],
   });
-  if (!ok) return;
+  if (ok) dropOffline(key);
+}
+function dropOffline(key) {
   offlineCollections = offlineCollections.filter(k => k !== key);
   syncOffline();
   paintOffline();
   toast('Download removed');
+  if (location.hash === '#downloads') rerender();
 }
 
 document.addEventListener('click', e => {
@@ -191,7 +214,7 @@ PAGES.downloads = () => {
     }
   }, 0);
   if (!tr.length)
-    return `<h1 class="vt">Downloaded</h1><p class="sub">Open an album or a playlist and tap Download to listen to it without the board.</p>`;
+    return `<h1 class="vt">Downloaded</h1><p class="sub">Tap Download in the ⋯ menu of a song, or on the page of an album or a playlist, to listen without the board.</p>`;
   return `<h1 class="vt">Downloaded</h1><p class="sub">${tr.length} song${tr.length === 1 ? '' : 's'} · <span id="offuse"></span></p>${playButtons()}${trackList(tr)}
   <div class="btns" style="margin-top:22px"><button class="btn outred" data-offclear>${icons.trash}Remove all downloads</button></div>`;
 };

@@ -332,6 +332,30 @@ class AppTest:
         pid = next(p["id"] for p in shared.board.fetch("GET", "library.json")["playlists"] if p["name"] == "Road trip")
         shared.board.api("POST", "playlists", {"action": "delete", "id": pid})
 
+    def choose_in_song_menu(self, label):
+        self.page.locator("#view .row .more").first.click()
+        self.page.locator(".ctx:not(.out) [data-mi=dl]", has_text=label).click()
+        self.page.wait_for_selector(".menuw", state="detached")
+
+    def kept_songs(self):
+        return self.page.evaluate(
+            "async () => (await (await caches.open('bm-music')).keys()).filter(r => r.url.includes('/music/')).length"
+        )
+
+    def test_a_song_is_downloaded_and_removed_from_its_menu(self):
+        self.open_album()
+        self.choose_in_song_menu("Download")
+        self.page.wait_for_selector("#view .row.dl")
+        self.assertEqual(self.page.locator("#view .row.dl").count(), 1)
+        self.assertEqual(self.kept_songs(), 1)
+        self.page.goto(shared.board.url + "#downloads")
+        self.page.wait_for_selector("#offuse")
+        self.wait_idle()
+        self.choose_in_song_menu("Remove download")
+        self.page.wait_for_selector("#view .row", state="detached")
+        self.page.wait_for_timeout(200)
+        self.assertEqual(self.kept_songs(), 0)
+
     def test_errors_on_the_page_reach_the_board(self):
         message = self.expected = f"e2e check in {self.ENGINE}"
         self.page.evaluate("m => setTimeout(() => { throw new Error(m) })", message)
