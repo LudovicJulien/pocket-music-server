@@ -1,17 +1,17 @@
 <div align="center">
 
-# BeagleMusic
+# Pocket Music Server
 
-**Your own music streaming app, running on a BeagleBone Black at home.**
+**Your own music streaming app, running on any home server.**
 
 [![CI](https://github.com/LudovicJulien/pocket-music-server/actions/workflows/ci.yml/badge.svg)](https://github.com/LudovicJulien/pocket-music-server/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-<img src="images/hero.jpg" alt="BeagleMusic on three phones: the library, the player and an album" width="880">
+<img src="images/hero.jpg" alt="The app on three phones: the library, the player and an album" width="880">
 
 </div>
 
-BeagleMusic turns a small board into a music server for your home. Search for a song from your phone, the board downloads it from YouTube, finds its album and cover, and adds it to a library you share with your household.
+Pocket Music Server turns a Raspberry Pi, a mini PC, an old laptop or a small board into a music server for your home. Search for a song from your phone: the server downloads it from YouTube, finds its album and cover, and adds it to a library you share with your household. On the phone, the app is called BeagleMusic.
 
 ## What you get
 
@@ -27,41 +27,50 @@ BeagleMusic turns a small board into a music server for your home. Search for a 
 
 <sub>The songs, artists and covers in these pictures are made up.</sub>
 
-## Install it on a BeagleBone Black
+## Install it on your server
 
-You need a BeagleBone Black connected to your router, a microSD card with room for your music, and a computer on the same network.
+You need a computer that stays on at home, with:
 
-### 1. Prepare the board
+- Debian, or a system based on it such as Ubuntu or Raspberry Pi OS;
+- an x86-64, ARM64 or ARMv7 processor (on a Raspberry Pi: Pi 2 or later, or Zero 2 W). 512 MB of RAM is enough;
+- a user account that can run `sudo`;
+- ports 8888 and 8443 free, plus 443 if you use Tailscale.
 
-Put a recent [Debian image for the BeagleBone Black](https://www.beagleboard.org/distros) on the card and start the board from it. BeagleBoard's [guide](https://docs.beagleboard.org/boards/beaglebone/black/) shows how. Then connect from your computer:
+It was built and tested on a BeagleBone Black, with one core and 512 MB of RAM.
+
+### 1. Connect to the server
 
 ```sh
-ssh debian@beaglebone.local
+ssh <user>@<server-ip>
 ```
 
-If that name is not found, use the board's IP address, listed in your router's settings.
+<details>
+<summary><b>Starting from a new BeagleBone Black</b></summary>
+<br>
 
-### 2. Install BeagleMusic
+Put a recent [Debian image](https://www.beagleboard.org/distros) on a microSD card and start the board from it. BeagleBoard's [guide](https://docs.beagleboard.org/boards/beaglebone/black/) shows how. Then connect with `ssh debian@beaglebone.local` and choose your own password with `passwd`.
 
-On the board:
+After step 2, also run `sudo sh tune-board.sh`. It turns off the services the image starts by default, spares the SD card and installs security updates every day, restarting the board at 4 am when one needs it. Leave it out on a server that does other work: it changes settings of the whole system. [Hardening the board](architecture/security.md#hardening-the-board) lists them.
+
+</details>
+
+### 2. Install the app
 
 ```sh
-passwd                                    # choose your own password
 sudo apt update
-sudo apt install git nginx ffmpeg
+sudo apt install git curl nginx ffmpeg avahi-daemon
 git clone https://github.com/LudovicJulien/pocket-music-server.git
 cd pocket-music-server
 sudo sh install.sh
-sudo sh tune-board.sh                     # recommended: fewer open services, less SD card wear, security updates
 ```
 
-Open `http://beaglebone.local:8888` on your phone, or `http://<board-ip>:8888`. The library starts empty: add your first song from the **Add** page.
+The installer prints the address to open on your phone, such as `http://<server-name>.local:8888`. The library starts empty: add your first song from the **Add** page.
 
 ### 3. Secure it with Tailscale
 
-BeagleMusic has no password. Until this step, anyone on your Wi-Fi can open it and change the library. [Tailscale](https://tailscale.com) makes a private network between your devices, and the board then refuses every other one. It also gives the app a secure `https://` address, which downloads to the phone need.
+The app has no password. Until this step, anyone on your Wi-Fi can open it and change the library. [Tailscale](https://tailscale.com) makes a private network between your devices, and the server then refuses every other one. It also gives the app a secure `https://` address, which downloads to the phone need.
 
-1. On the board, install Tailscale and open the link it prints to sign in:
+1. On the server, install Tailscale and open the link it prints to sign in:
 
    ```sh
    curl -fsSL https://tailscale.com/install.sh | sh
@@ -70,19 +79,19 @@ BeagleMusic has no password. Until this step, anyone on your Wi-Fi can open it a
 
 2. Install the [Tailscale app](https://tailscale.com/download) on each phone, signed in to the same account.
 3. In the Tailscale admin console, on the **DNS** page, turn on **MagicDNS** and **HTTPS Certificates**.
-4. On the board, open the settings with `nano ~/beaglemusic/config.json` and add this line after the first `{`:
+4. On the server, open the settings with `nano ~/beaglemusic/config.json` and add this line after the first `{`:
 
    ```json
    "network": "tailscale",
    ```
 
-5. Run the installer again. It prints your new address, `https://<board>.<tailnet>.ts.net`:
+5. Run the installer again. It prints your new address, `https://<server>.<tailnet>.ts.net`:
 
    ```sh
    cd ~/pocket-music-server && sudo sh install.sh
    ```
 
-Never open the app to the Internet with a port forward on your router. If you prefer to stay without Tailscale, [HTTPS on the home network](architecture/security.md#https) explains how to install the board's own certificate on your phones.
+Never open the app to the Internet with a port forward on your router. If you prefer to stay without Tailscale, [HTTPS on the home network](architecture/security.md#https) explains how to install the server's own certificate on your phones.
 
 ### 4. Put it on your home screen
 
@@ -90,7 +99,7 @@ On iPhone, open the address in Safari, tap **Share**, then **Add to Home Screen*
 
 ## Update
 
-On the board:
+On the server:
 
 ```sh
 cd ~/pocket-music-server && git pull && sudo sh install.sh

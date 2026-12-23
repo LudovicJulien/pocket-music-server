@@ -1,4 +1,4 @@
-# On the board
+# On the server
 
 The [README](../README.md) has the installation steps. This page explains what they put in place.
 
