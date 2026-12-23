@@ -1,9 +1,9 @@
 """A copy of everything to a USB drive or a network share, so that a dead SD card loses nothing.
 
-config.json's backup_to names a folder on that drive, mounted beforehand (see the README). Into its beaglemusic/
-subfolder go the music, covers and photos, mirrored, then library.json, the profiles and the daily backups of both.
-Thumbnails are left out: the board makes them again. A file is copied when its size or date differs, so after the
-first run only new songs travel.
+config.json's backup_to names a folder on that drive, mounted beforehand (see architecture/board.md). Into its
+beaglemusic/ subfolder go the music, covers and photos, mirrored, then library.json, the profiles and the daily
+backups of both. Thumbnails are left out: the board makes them again. A file is copied when its size or date differs,
+so after the first run only new songs travel.
 """
 
 import os

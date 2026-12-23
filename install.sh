@@ -212,7 +212,7 @@ if [ "$NETWORK" = lan ]; then
   HOSTS=$(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('allowed_hosts') or []))" "$APP/config.json")
   MADE=$(TLS="$TLS" NAME="$NAME" ADDRESSES="$(hostname -I)" HOSTS="$HOSTS" sh "$HERE/local-tls.sh")
   if [ "$MADE" = "new authority" ]; then
-    echo "  New certificate authority: install beaglemusic-ca.crt on each phone again (README, HTTPS)."
+    echo "  New certificate authority: install beaglemusic-ca.crt on each phone again (architecture/security.md, HTTPS)."
   fi
 fi
 # On the tailnet, Tailscale gives a certificate that phones trust as it is, for <board>.<tailnet>.ts.net. Asked for
@@ -352,5 +352,5 @@ if [ "$NETWORK" = tailscale ]; then
 else
   echo "Open:  http://$(hostname | tr '[:upper:]' '[:lower:]').local:8888"
   echo "  or:  http://$(hostname -I | awk '{print $1}'):8888"
-  echo "Secure (after installing the certificate, see the README):  https://$(hostname | tr '[:upper:]' '[:lower:]').local:8443"
+  echo "Secure (after installing the certificate, see architecture/security.md):  https://$(hostname | tr '[:upper:]' '[:lower:]').local:8443"
 fi

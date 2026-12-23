@@ -1,0 +1,20 @@
+# Features
+
+- **Add music** from the Add page: search YouTube (with suggestions while you type) or paste a link. Downloads go through a queue, one at a time, with a 60-second pause between two downloads and at most 5 waiting, so YouTube does not flag the board.
+- **Clean metadata.** Artist names are taken from YouTube's artist field, then from the channel when the video title names it too, then from "Artist - Title" in the title, then from the channel alone, with record labels filtered out. When YouTube does not know the album, the board asks Deezer for the album and its cover.
+- **Edit a track.** Title, artist and album can be corrected from the track menu, by hand or with a Deezer lookup that also offers the cover.
+- **Artist photos** come from the artist's official YouTube channel (800 px), or from Deezer. A photo uploaded by hand is never replaced.
+- **Square covers.** When Deezer has no cover, the board crops the YouTube thumbnail to a square and removes its black bars, so the phone's lock screen shows it full size.
+- **Equal volume.** With ffmpeg installed, the board measures each track (EBU R128) and re-encodes those more than 1.5 dB away from -14 LUFS. The gain goes into the file rather than through Web Audio, because on iPhone Web Audio playback can stop when the screen locks. It takes about 2 minutes per track on the board, in the background.
+- **Playback.** A queue you can reorder by dragging, shuffle, repeat, and lock-screen controls. When the queue runs out, Autoplay (the ∞ button) continues with similar songs from the library. The next track is downloaded while the current one plays. Crossfade (2 to 12 seconds) is available except on iPhone, where iOS does not let a page set the volume. In Safari, an AirPlay button picks the speaker.
+- **Playlists** with their own image, either a preset or a photo from the phone. Drag tracks to reorder them.
+- **Touch gestures.** Swipe a track right to play it next or left to make it a favourite, hold it to open its menu, and swipe the player to change tracks. To go back, swipe right from the left edge, or from any part of a page that has no track or scrolling shelf under the finger.
+- **Profiles.** Up to 12 listeners. Each has their own favourites, play counts, resume position and yearly recap, stored on the board and synced across devices.
+- **For you.** Suggestions around the artists a profile plays most, plus a few related artists from Deezer that are not in the library yet. Refreshed every 6 hours, or 30 minutes after the last refresh when a track was added.
+- **Offline listening.** Download a song from its ⋯ menu, or an album or a playlist from its page, and it plays without the board, at home with the board off or away from the Wi-Fi. The app itself opens without the board too: the service worker keeps the page, and IndexedDB a copy of the library. Songs added later to a downloaded playlist come along, and Library, Downloaded lists what is on the phone, what is still coming and the space each album takes. Needs the secure address (see [Security](security.md)).
+- **Trash.** Any device can delete a track. It stays 7 days in the trash on the Add page and can be restored to its place in the library and playlists. When space runs out, the oldest deleted tracks go first.
+- **Board status** at the bottom of the Add page: free space, memory, load, uptime, yt-dlp version, update dates, background work, alerts (a missing or outdated Node, for example), and the JavaScript errors phones ran into, with the page and the device. A red dot on the Add tab flags a serious problem.
+
+## iPhone home screen
+
+In Safari, tap Share, then "Add to Home Screen". The app then opens full screen with its own icon and launch screen. The home page shows this tip on iPhone until you dismiss it or install the app.
