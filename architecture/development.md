@@ -81,3 +81,7 @@ The pre-push hook checks each commit as it will be pushed, so changes not yet co
 `tests/test_nginx.py` writes the nginx site and has nginx 1.22 (Debian 12) and 1.26 (Debian 13) check it with `nginx -t` in Docker. A site that nginx refuses would stop it at the next boot. Without Docker this test is skipped, except in CI.
 
 `e2e/test_app.py` runs `dev.py` on a small library and drives the page in Chromium and in WebKit, Safari's engine, on an iPhone-sized touch screen: every page opens, the back button and the swipe close an album, a playlist is made without a password, and an error on the page reaches the board status panel. Any JavaScript error fails the test. `e2e.sh` runs it inside the Playwright Docker image, which has both browsers and their libraries, at the version pinned in `requirements-dev.txt`. WebKit on Linux cannot make touch events, so the swipe test runs in Chromium only.
+
+## The architecture diagram
+
+`architecture/diagram.html` holds the diagram, in a light and a dark theme that follow the browser's. Its look follows [diagram-design](https://github.com/cathrynlavery/diagram-design). After a change, take a picture of it in each theme, 880 × 552 at double size, into `images/architecture.png` and `images/architecture-dark.png`.

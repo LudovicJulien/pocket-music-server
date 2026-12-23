@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- The diagram of architecture/README.md, drawn after https://github.com/cathrynlavery/diagram-design (MIT).
+     images/architecture.png and images/architecture-dark.png are pictures of it, in the light and dark themes. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Music Server architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root { --paper:#f7f9fd; --ink:#101b33; --muted:#51607d; --rule:rgba(16,27,51,.16); --fill:#ffffff; --accent:#9a5200; --tint:#fdf1da; --link:#1f5fbf; --zone:#ecf1fa; }
+@media (prefers-color-scheme: dark) { :root { --paper:#0b1224; --ink:#f2f5fc; --muted:#a3b1cc; --rule:rgba(242,245,252,.18); --fill:#131d36; --accent:#f7c873; --tint:#2a2a30; --link:#7fb0ff; --zone:#111a2e; } }
+body { margin:0; background:var(--paper); }
+.frame { overflow-x:auto; }
+svg { display:block; min-width:880px; width:880px; margin:0 auto; }
+.mask { fill:var(--paper); }
+.mask.onzone { fill:var(--zone); }
+.box { fill:var(--fill); stroke:var(--muted); stroke-opacity:.6; }
+.box.focal { fill:var(--tint); stroke:var(--accent); stroke-opacity:1; stroke-width:1.5; }
+.box.ext { stroke-dasharray:4 3; }
+.zone { fill:var(--zone); stroke:var(--rule); }
+.hair { stroke:var(--rule); }
+.wire { fill:none; stroke:var(--muted); stroke-width:1.3; }
+.wire.net { stroke:var(--link); }
+.tip { fill:var(--muted); }
+.tip.net { fill:var(--link); }
+.icon { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.icon.focal { stroke:var(--accent); }
+.name { font:600 15px 'Geist',system-ui,sans-serif; fill:var(--ink); }
+.sub { font:400 11px 'Geist Mono',ui-monospace,monospace; fill:var(--muted); white-space:pre; }
+.lab { font:500 10px 'Geist Mono',ui-monospace,monospace; fill:var(--muted); text-anchor:middle; }
+.eyebrow { font:500 10px 'Geist Mono',ui-monospace,monospace; letter-spacing:.14em; fill:var(--muted); }
+</style>
+</head>
+<body>
+<div class="frame">
+<svg viewBox="0 0 880 552" role="img" aria-labelledby="diagram-title diagram-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="diagram-title">Pocket Music Server architecture</title>
+  <desc id="diagram-desc">The phone talks to nginx on the server, which sends the page and the music from the library and passes API calls to a Python service; the service downloads from YouTube through yt-dlp, asks Deezer for albums and covers, and has ffmpeg even out the volume.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="tip" points="0 0, 8 3, 0 6"/></marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="tip net" points="0 0, 8 3, 0 6"/></marker>
+  </defs>
+  <rect class="mask" width="880" height="552" rx="14"/>
+  <rect class="zone" x="16" y="176" width="648" height="320" rx="10"/><text class="eyebrow" x="648" y="196" text-anchor="end">YOUR SERVER</text>
+  <rect class="zone" x="696" y="24" width="168" height="296" rx="10"/><text class="eyebrow" x="848" y="44" text-anchor="end">INTERNET</text>
+
+  <line class="wire net" x1="112" y1="144" x2="112" y2="216" marker-end="url(#arrow-link)"/>
+  <line class="wire" x1="112" y1="296" x2="112" y2="400" marker-end="url(#arrow)"/>
+  <line class="wire" x1="184" y1="256" x2="264" y2="256" marker-end="url(#arrow)"/>
+  <line class="wire" x1="416" y1="256" x2="496" y2="256" marker-end="url(#arrow)"/>
+  <line class="wire net" x1="640" y1="256" x2="716" y2="256" marker-end="url(#arrow-link)"/>
+  <path class="wire net" d="M340 216V112Q340 104 348 104H716" marker-end="url(#arrow-link)"/>
+  <path class="wire" d="M314 296V432Q314 440 306 440H184" marker-end="url(#arrow)"/>
+  <path class="wire" d="M366 296V432Q366 440 374 440H496" marker-end="url(#arrow)"/>
+  <rect class="mask " x="120" y="152" width="82" height="14" rx="2"/><text class="lab" x="161" y="162.5">HTTP / HTTPS</text>
+  <rect class="mask onzone" x="125" y="341" width="39" height="14" rx="2"/><text class="lab" x="144" y="351.5">READS</text>
+  <rect class="mask onzone" x="205" y="234" width="39" height="14" rx="2"/><text class="lab" x="224" y="244.5">/API/</text>
+  <rect class="mask onzone" x="424" y="234" width="64" height="14" rx="2"/><text class="lab" x="456" y="244.5">DOWNLOADS</text>
+  <rect class="mask " x="483" y="82" width="95" height="14" rx="2"/><text class="lab" x="530" y="92.5">ALBUMS, COVERS</text>
+  <rect class="mask onzone" x="226" y="418" width="45" height="14" rx="2"/><text class="lab" x="248" y="428.5">WRITES</text>
+  <rect class="mask onzone" x="387" y="418" width="95" height="14" rx="2"/><text class="lab" x="434" y="428.5">COVERS, VOLUME</text>
+
+  <g><rect class="mask" x="40" y="64" width="144" height="80" rx="8"/><rect class="box " x="40" y="64" width="144" height="80" rx="8"/>
+    <g class="icon " transform="translate(52 76)" aria-hidden="true"><rect x="5" y="1.500" width="8" height="15" rx="2"/><path d="M8 13.800h2"/></g>
+    <text class="name" x="78" y="90">Phone</text><text class="sub" x="54" y="114">web app, plays</text><text class="sub" x="54" y="130">songs offline too</text></g>
+
+  <g><rect class="mask" x="40" y="216" width="144" height="80" rx="8"/><rect class="box " x="40" y="216" width="144" height="80" rx="8"/>
+    <g class="icon " transform="translate(52 228)" aria-hidden="true"><rect x="2" y="2.500" width="14" height="5.500" rx="1.500"/><rect x="2" y="10" width="14" height="5.500" rx="1.500"/><path d="M5 5.250h.01M5 12.750h.01"/></g>
+    <text class="name" x="78" y="242">nginx</text><text class="sub" x="54" y="266">:8888  :8443</text><text class="sub" x="54" y="282">page, media files</text></g>
+
+  <g><rect class="mask" x="264" y="216" width="152" height="80" rx="8"/><rect class="box focal" x="264" y="216" width="152" height="80" rx="8"/>
+    <g class="icon focal" transform="translate(276 228)" aria-hidden="true"><path d="M6 5L2.500 9 6 13M12 5l3.500 4L12 13M10 3.500L8 14.500"/></g>
+    <text class="name" x="302" y="242">Service</text><text class="sub" x="278" y="266">Python, port 8890</text><text class="sub" x="278" y="282">library, profiles</text></g>
+
+  <g><rect class="mask" x="496" y="216" width="144" height="80" rx="8"/><rect class="box " x="496" y="216" width="144" height="80" rx="8"/>
+    <g class="icon " transform="translate(508 228)" aria-hidden="true"><path d="M9 2v9M5.500 7.800L9 11.300l3.500-3.500M3 15.500h12"/></g>
+    <text class="name" x="534" y="242">yt-dlp</text><text class="sub" x="510" y="266">2 workers, always</text><text class="sub" x="510" y="282">loaded, with Node</text></g>
+
+  <g><rect class="mask" x="40" y="400" width="144" height="80" rx="8"/><rect class="box store" x="40" y="400" width="144" height="80" rx="8"/>
+    <g class="icon store" transform="translate(52 412)" aria-hidden="true"><ellipse cx="9" cy="4" rx="6.500" ry="2.500"/><path d="M2.500 4v10c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500V4M2.500 9c0 1.400 2.900 2.500 6.500 2.500s6.500-1.100 6.500-2.500"/></g>
+    <text class="name" x="78" y="426">Library</text><text class="sub" x="54" y="450">library.json</text><text class="sub" x="54" y="466">music/  covers/</text></g>
+
+  <g><rect class="mask" x="496" y="400" width="144" height="80" rx="8"/><rect class="box " x="496" y="400" width="144" height="80" rx="8"/>
+    <g class="icon " transform="translate(508 412)" aria-hidden="true"><path d="M2 9h.01M5 6v6M8 3v12M11 5.500v7M14 7.500v3"/></g>
+    <text class="name" x="534" y="426">ffmpeg</text><text class="sub" x="510" y="450">works in the</text><text class="sub" x="510" y="466">background</text></g>
+
+  <g><rect class="mask" x="716" y="64" width="128" height="80" rx="8"/><rect class="box ext" x="716" y="64" width="128" height="80" rx="8"/>
+    <g class="icon ext" transform="translate(728 76)" aria-hidden="true"><circle cx="9" cy="9" r="7"/><circle cx="9" cy="9" r="2"/></g>
+    <text class="name" x="754" y="90">Deezer</text><text class="sub" x="730" y="114">albums, covers,</text><text class="sub" x="730" y="130">artist photos</text></g>
+
+  <g><rect class="mask" x="716" y="216" width="128" height="80" rx="8"/><rect class="box ext" x="716" y="216" width="128" height="80" rx="8"/>
+    <g class="icon ext" transform="translate(728 228)" aria-hidden="true"><rect x="1.500" y="3.500" width="15" height="11" rx="3"/><path d="M7.500 6.700v4.600L11.300 9z"/></g>
+    <text class="name" x="754" y="242">YouTube</text><text class="sub" x="730" y="266">search results,</text><text class="sub" x="730" y="282">audio</text></g>
+
+  <line class="hair" x1="16" y1="512" x2="864" y2="512"/>
+  <line class="wire" x1="16" y1="532" x2="48" y2="532" marker-end="url(#arrow)"/><text class="sub" x="58" y="536">inside the server</text>
+  <line class="wire net" x1="208" y1="532" x2="240" y2="532" marker-end="url(#arrow-link)"/><text class="sub" x="250" y="536">over the network</text>
+</svg>
+</div>
+</body>
+</html>

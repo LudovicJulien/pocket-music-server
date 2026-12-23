@@ -4,11 +4,10 @@ Pocket Music Server runs on any Debian home server. It was designed for a Beagle
 
 nginx serves the page and the media files. A Python service answers `/api/`, downloads the music and looks after the library.
 
-```
-Phone ──► nginx :8888 (HTTP) or :8443 (HTTPS) ──► index.html, library.json, music/, covers/, thumbs/ ...
-                 └─ /api/ ──► Python service :8890 (127.0.0.1) ──► yt-dlp workers ──► YouTube
-                                                               └─► Deezer (albums, covers, artist photos)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/architecture-dark.png">
+  <img src="../images/architecture.png" alt="The phone talks to nginx on the server. nginx reads the page and the music from the library, and passes /api/ calls to the Python service. The service writes to the library, downloads from YouTube through yt-dlp, asks Deezer for albums and covers, and runs ffmpeg for covers and volume." width="880">
+</picture>
 
 The service uses only the Python standard library. yt-dlp, Node and ffmpeg are the only outside tools. The page is plain HTML, CSS and JavaScript, with no framework.
 
