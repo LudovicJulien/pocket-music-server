@@ -364,12 +364,12 @@ $('#view').innerHTML = skeleton();
 (async function boot() {
   /* show the last known library at once, then catch up with the board */
   const m0 = store.get('bm_me', null),
-    c0 = store.get('bm_lib', null),
-    early = !!(m0 && m0.id !== 'local' && c0);
+    copy = m0 && m0.id !== 'local' ? await readLibraryCopy() : null,
+    early = !!copy;
   let sp = null;
   if (early) {
-    setLibrary(c0);
-    libraryJson = JSON.stringify(c0);
+    setLibrary(JSON.parse(copy));
+    libraryJson = copy;
     profile = m0;
     loadLocalListening();
     migrateLegacy();

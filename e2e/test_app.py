@@ -414,6 +414,49 @@ class AppTest:
         self.page.wait_for_selector("#offjobs", state="detached")
         self.assertEqual(self.page.locator("#view .row.dl").count(), 1)
 
+    def test_the_downloaded_list_follows_without_being_drawn_again(self):
+        self.open_album()
+        self.page.locator("#view .row .more").nth(1).click()
+        self.page.locator(".ctx:not(.out) [data-mi=dl]").click()
+        self.toast_says("is downloaded")
+        self.page.evaluate("location.hash = '#downloads'")
+        self.page.wait_for_selector("#off-space .sr")
+        self.page.evaluate("document.querySelector('#view .row').dataset.same = 'yes'")
+        # the rest of the album goes around the song already there: its row stays, with a new number
+        self.page.evaluate("""() => {
+          const button = document.createElement('button');
+          button.dataset.dl = 'album:Neon Coast\u0001Night Drive';
+          document.body.append(button);
+          button.click();
+          button.remove();
+        }""")
+        self.page.wait_for_function("() => document.querySelectorAll('#view .row').length === 3")
+        rows = self.page.locator("#view .row").evaluate_all(
+            "rows => rows.map(r => [r.querySelector('.t').textContent, r.querySelector('.rn b').textContent,"
+            " r.dataset.i, r.dataset.same || ''])"
+        )
+        self.assertEqual(
+            rows,
+            [["Night Drive 1", "1", "0", ""], ["Night Drive 2", "2", "1", "yes"], ["Night Drive 3", "3", "2", ""]],
+        )
+
+    def test_the_library_copy_moves_out_of_local_storage_and_opens_the_app(self):
+        # as an earlier version left it: the copy in localStorage, nothing in IndexedDB
+        self.page.evaluate("""async () => {
+          localStorage.setItem('bm_lib', JSON.stringify(await (await fetch('library.json')).json()));
+          await new Promise(done => { indexedDB.deleteDatabase('beaglemusic').onsuccess = done; });
+        }""")
+        # the board never answers for the library: what shows comes from the phone
+        self.page.add_init_script("""
+          const real = window.fetch;
+          window.fetch = (url, options) => url === 'library.json' ? new Promise(() => {}) : real(url, options);
+        """)
+        self.page.reload()
+        self.page.wait_for_selector("a.card[href^='#album']")
+        self.page.wait_for_function("() => localStorage.getItem('bm_lib') === null")
+        self.page.reload()
+        self.page.wait_for_selector("a.card[href^='#album']")
+
     def test_errors_on_the_page_reach_the_board(self):
         message = self.expected = f"e2e check in {self.ENGINE}"
         self.page.evaluate("m => setTimeout(() => { throw new Error(m) })", message)

@@ -53,11 +53,12 @@ function offlineState(key) {
   const tr = offlineTracks(key) || [],
     n = tr.filter(t => offlineFiles[t.id] === fileOf(t)).length,
     kept = offlineCollections.includes(key);
+  const waiting = new Set(offlineJobs.map(t => t.id));
   return {
     n,
     total: tr.length,
     kept,
-    busy: kept && tr.some(t => offlineJobs.some(job => job.id === t.id)),
+    busy: kept && tr.some(t => waiting.has(t.id)),
     failed: kept && tr.some(t => offlineFailed.has(t.id)),
   };
 }
@@ -96,9 +97,9 @@ function toggleSongOffline(track) {
   addOffline(key);
 }
 
-/* buttons and rows follow the downloads without the page being drawn again, except the list of downloads itself */
+/* buttons and rows follow the downloads without the page being drawn again */
 function paintOffline() {
-  if (document.body.dataset.v === 'downloads') return rerender();
+  if (document.body.dataset.v === 'downloads') return paintDownloads();
   $$('[data-dl]').forEach(b => {
     b.innerHTML = offlineLabel(b.dataset.dl);
     b.classList.toggle('on', offlineCollections.includes(b.dataset.dl));
@@ -307,9 +308,35 @@ PAGES.downloads = () => {
   if (!tr.length && !offlineJobs.length && !offlineFailed.size)
     return `${title}<p class="sub">Tap Download in the ⋯ menu of a song, or on the page of an album or a playlist, to listen without the board.</p>`;
   const list = tr.length ? `<h2 class="sec">Songs</h2>${playButtons()}${trackList(tr)}` : '';
-  return `${title}<p class="sub">${songCount(tr.length)} · <span id="offuse">${offlineSpace(tr)}</span></p>${offlineJobsView()}${offlineFailedView()}${offlineCollectionsView()}${list}
+  return `${title}<p class="sub" id="offuse">${downloadsSummary(tr)}</p>${Object.entries(DOWNLOADS_PARTS)
+    .map(([id, view]) => `<div id="${id}">${view()}</div>`)
+    .join('')}${list}
   <div class="btns" style="margin-top:22px"><button class="btn outred" data-offclear>${icons.trash}Remove all downloads</button></div>`;
 };
+/* the parts above the list of songs */
+const DOWNLOADS_PARTS = {
+  'off-jobs': offlineJobsView,
+  'off-failed': offlineFailedView,
+  'off-space': offlineCollectionsView,
+};
+const downloadsSummary = tr => `${songCount(tr.length)} · ${offlineSpace(tr)}`;
+/* what each part shows, to leave alone the ones that stay the same */
+const drawnParts = new WeakMap();
+/* Songs may arrive several a second: only what changed is drawn. */
+function paintDownloads() {
+  const list = $('#view .list'),
+    tr = tracks.filter(t => offlineFiles[t.id]);
+  if (!list || !tr.length) return rerender();
+  $('#offuse').textContent = downloadsSummary(tr);
+  for (const [id, view] of Object.entries(DOWNLOADS_PARTS)) {
+    const part = $('#' + id),
+      html = view();
+    if (drawnParts.get(part) === html) continue;
+    part.innerHTML = html;
+    drawnParts.set(part, html);
+  }
+  updateTrackList(list, tr);
+}
 const songCount = n => `${n} song${n === 1 ? '' : 's'}`;
 const offlineSpace = tr => formatSpace(tr.reduce((sum, t) => sum + (offlineSizes[t.id] || 0), 0) / BYTES_PER_MB);
 const offlineRow = (cover, name, note, action) =>

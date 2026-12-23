@@ -72,6 +72,57 @@ const store = {
     bestEffort(() => localStorage.setItem(k, JSON.stringify(v)));
   },
 };
+/* The last known library, as text, to open the app before the board answers or without it. In IndexedDB: a large
+   library would not fit in localStorage, which Safari limits to about 5 MB. The database is opened for each use, as
+   iOS may cut a connection while the app is in the background. */
+const LIBRARY_STORE = 'library',
+  LIBRARY_KEY = 'last',
+  LIBRARY_READ_MS = 1000;
+const settled = request =>
+  new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+async function withLibraryStore(mode, use) {
+  const opening = indexedDB.open('beaglemusic', 1);
+  opening.onupgradeneeded = () => opening.result.createObjectStore(LIBRARY_STORE);
+  const db = await settled(opening);
+  try {
+    const transaction = db.transaction(LIBRARY_STORE, mode);
+    const finished = new Promise((resolve, reject) => {
+      transaction.oncomplete = resolve;
+      transaction.onabort = () => reject(transaction.error);
+    });
+    const [result] = await Promise.all([settled(use(transaction.objectStore(LIBRARY_STORE))), finished]);
+    return result;
+  } finally {
+    db.close();
+  }
+}
+async function saveLibraryCopy(raw) {
+  try {
+    await withLibraryStore('readwrite', kept => kept.put(raw, LIBRARY_KEY));
+    localStorage.removeItem('bm_lib');
+  } catch {
+    // no IndexedDB here: a library of ordinary size still fits in localStorage
+    store.set('bm_lib', JSON.parse(raw));
+  }
+}
+async function readLibraryCopy() {
+  /* where earlier versions kept it, and where it goes without IndexedDB */
+  const old = store.get('bm_lib', null);
+  if (old) {
+    const raw = JSON.stringify(old);
+    saveLibraryCopy(raw);
+    return raw;
+  }
+  try {
+    const reading = withLibraryStore('readonly', kept => kept.get(LIBRARY_KEY));
+    return (await Promise.race([reading, sleep(LIBRARY_READ_MS)])) || null;
+  } catch {
+    return null;
+  }
+}
 const session = {
   get(k) {
     try {
@@ -380,7 +431,7 @@ async function loadLibrary() {
     if (raw === libraryJson) return false;
     setLibrary(body);
     libraryJson = raw;
-    store.set('bm_lib', body);
+    saveLibraryCopy(raw);
     syncOffline();
     return true;
   } catch (e) {

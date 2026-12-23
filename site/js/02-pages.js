@@ -54,6 +54,33 @@ function trackList(tr, pl) {
   listedTracks = tr;
   return `<div class="list"${pl ? ` data-pl="${escapeHtml(pl)}"` : ''}>${lazyList(tr, (t, i) => trackRow(t, i, !!pl), LAZY_ROWS)}</div>`;
 }
+/* The page's only list follows a new one: rows come and go, the others stay as they are, even under a finger. */
+function updateTrackList(list, tr) {
+  const lazy = lazyLists[0],
+    shown = tr.slice(0, Math.max(LAZY_ROWS, lazy.n)),
+    ids = new Set(shown.map(t => t.id)),
+    rows = new Map();
+  listedTracks = lazy.items = tr;
+  lazy.n = shown.length;
+  $$('.row', list).forEach(row => (ids.has(row.dataset.id) ? rows.set(row.dataset.id, row) : row.remove()));
+  let next = list.firstElementChild;
+  shown.forEach((track, i) => {
+    const row = rows.get(track.id);
+    if (!row)
+      return next
+        ? next.insertAdjacentHTML('beforebegin', trackRow(track, i))
+        : list.insertAdjacentHTML('beforeend', trackRow(track, i));
+    if (row !== next) list.insertBefore(row, next);
+    next = row.nextElementSibling;
+    if (row.dataset.i === String(i)) return;
+    row.dataset.i = i;
+    $('.rn b', row).textContent = i + 1;
+  });
+  const more = $('.lz', list);
+  if (shown.length === tr.length) more?.remove();
+  else if (!more) list.insertAdjacentHTML('beforeend', '<i class="lz" data-lz="0"></i>');
+  lazyWatch();
+}
 function playButtons() {
   return `<div class="btns duo"><button class="btn" data-playall>${icons.play}Play</button><button class="btn" data-shufall>${icons.shuf}Shuffle</button></div>`;
 }
