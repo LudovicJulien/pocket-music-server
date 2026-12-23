@@ -356,6 +356,64 @@ class AppTest:
         self.page.wait_for_timeout(200)
         self.assertEqual(self.kept_songs(), 0)
 
+    def toast_says(self, text):
+        self.page.wait_for_function(
+            "t => (document.querySelector('#toast.show') || { textContent: '' }).textContent.includes(t)",
+            arg=text,
+            timeout=8000,
+        )
+
+    def test_a_finished_album_is_announced_and_its_space_shown(self):
+        self.open_album()
+        self.page.locator("[data-dl]").click()
+        self.toast_says("is downloaded")
+        self.assertEqual(self.page.locator("#view .row.dl").count(), 3)
+        self.page.goto(shared.board.url + "#downloads")
+        self.page.wait_for_selector("#offspace .sr")
+        self.assertIn("3 songs · ", self.page.locator("#offspace .sr").inner_text())
+        self.assertEqual(self.page.locator("#offjobs, #offfailed").count(), 0)
+
+    def test_a_failed_download_can_be_tried_again(self):
+        self.expected = "404"
+        self.open_album()
+        song = self.page.locator("#view .row").first.get_attribute("data-id")
+        file = os.path.join(shared.board.dir, "www", "music", song + ".m4a")
+        os.rename(file, file + ".away")
+        try:
+            self.choose_in_song_menu("Download")
+            self.toast_says("Tap to try again")
+            self.page.goto(shared.board.url + "#downloads")
+            self.page.wait_for_selector("#offfailed .sr")
+        finally:
+            os.rename(file + ".away", file)
+        self.page.locator("[data-offretry]").click()
+        self.toast_says("is downloaded")
+        self.page.wait_for_selector("#offfailed", state="detached")
+        self.assertEqual(self.kept_songs(), 1)
+
+    def test_a_download_in_progress_is_listed_and_survives_a_busy_board(self):
+        # the board answers 503 once, then keeps the song waiting until the test lets it go
+        self.page.evaluate("""() => {
+          const real = window.fetch, held = new Promise(done => { window.letSongsGo = done; });
+          window.songTries = 0;
+          window.fetch = async (url, options) => {
+            if (!String(url).startsWith('music/')) return real(url, options);
+            if (++window.songTries === 1) return new Response('', { status: 503 });
+            await held;
+            return real(url, options);
+          };
+        }""")
+        self.open_album()
+        self.choose_in_song_menu("Download")
+        self.page.evaluate("location.hash = '#downloads'")
+        self.page.wait_for_selector("#offjobs .sr")
+        self.assertIn("Downloading…", self.page.locator("#offjobs .sr").inner_text())
+        self.page.wait_for_function("() => window.songTries === 2", timeout=8000)
+        self.page.evaluate("window.letSongsGo()")
+        self.toast_says("is downloaded")
+        self.page.wait_for_selector("#offjobs", state="detached")
+        self.assertEqual(self.page.locator("#view .row.dl").count(), 1)
+
     def test_errors_on_the_page_reach_the_board(self):
         message = self.expected = f"e2e check in {self.ENGINE}"
         self.page.evaluate("m => setTimeout(() => { throw new Error(m) })", message)

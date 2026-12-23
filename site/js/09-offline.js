@@ -1,18 +1,29 @@
 /* Songs, albums and playlists kept on the phone, to listen without the board (sw.js answers from them).
-   bm_off maps each kept song to the file it was downloaded from, and bm_offc lists what was asked for,
-   so that songs added later to an album or a playlist come too. The browser only offers caches to a secure page: HTTPS, or localhost. */
+   bm_off maps each kept song to the file it was downloaded from, and bm_offs to its size in bytes. bm_offc lists
+   what was asked for, so that songs added later to an album or a playlist come too. The browser only offers caches
+   to a secure page: HTTPS, or localhost. */
 const CAN_KEEP_OFFLINE = 'caches' in window && isSecureContext && 'serviceWorker' in navigator;
 const OFFLINE_CACHE = 'bm-music';
+const DOWNLOAD_TRIES = 3,
+  DOWNLOAD_RETRY_MS = 2000,
+  OFFLINE_JOBS_SHOWN = 5,
+  BYTES_PER_MB = 1048576;
 let offlineFiles = store.get('bm_off', {}),
   offlineCollections = store.get('bm_offc', []),
+  offlineSizes = store.get('bm_offs', {}),
   offlineJobs = [],
   offlineBusy = false,
   boardDown = false;
+/* songs that could not be downloaded, with the file asked for: they wait for a new try, or for the board to rename it */
+const offlineFailed = new Map();
+/* what was asked for since the app opened, told once it is all on the phone */
+const offlineAwaited = new Set();
 icons.dl = strokeIcon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>');
 const absoluteUrl = p => new URL(p, location.href).href;
 function saveOffline() {
   store.set('bm_off', offlineFiles);
   store.set('bm_offc', offlineCollections);
+  store.set('bm_offs', offlineSizes);
 }
 
 /* 'song:<id>', 'album:<key>' or 'playlist:<id>' */
@@ -32,19 +43,29 @@ function offlineTracks(key) {
   }
   return null;
 }
+function offlineName(key) {
+  const [first] = offlineTracks(key) || [];
+  if (key.startsWith('playlist:')) return playlists.find(p => 'playlist:' + p.id === key).name;
+  if (!first) return '';
+  return key.startsWith('album:') ? first.album || first.title : first.title;
+}
 function offlineState(key) {
   const tr = offlineTracks(key) || [],
     n = tr.filter(t => offlineFiles[t.id] === fileOf(t)).length,
     kept = offlineCollections.includes(key);
-  return { n, total: tr.length, kept, busy: kept && n < tr.length && (offlineBusy || offlineJobs.length > 0) };
+  return {
+    n,
+    total: tr.length,
+    kept,
+    busy: kept && tr.some(t => offlineJobs.some(job => job.id === t.id)),
+    failed: kept && tr.some(t => offlineFailed.has(t.id)),
+  };
 }
 function offlineLabel(key) {
   const s = offlineState(key);
-  return s.busy
-    ? `${icons.dl}${s.n}/${s.total}`
-    : s.kept && s.n === s.total
-      ? `${icons.check}Downloaded`
-      : `${icons.dl}Download`;
+  if (s.busy) return `${icons.dl}${s.n}/${s.total}`;
+  if (s.failed) return `${icons.rep}Retry ${s.n}/${s.total}`;
+  return s.kept && s.n === s.total ? `${icons.check}Downloaded` : `${icons.dl}Download`;
 }
 const offlineButton = key =>
   CAN_KEEP_OFFLINE
@@ -54,6 +75,7 @@ const offlineButton = key =>
 /* The song menu's entry. A song that came with an album or a playlist is removed there, not from its own menu. */
 function songOfflineItem(track) {
   const key = songKey(track);
+  if (offlineFailed.has(track.id)) return ['dl', 'Retry download', icons.rep, '', 'The last try failed'];
   if (offlineCollections.includes(key))
     return offlineFiles[track.id] === fileOf(track)
       ? ['dl', 'Remove download', icons.minus]
@@ -66,15 +88,17 @@ function songOfflineItem(track) {
 function toggleSongOffline(track) {
   if (!CAN_KEEP_OFFLINE) return toast('Downloads need the secure address (https://) of the board.');
   const key = songKey(track);
+  if (offlineFailed.has(track.id)) return retryOffline([track.id]);
   if (offlineCollections.includes(key)) return dropOffline(key);
+  toast(
+    boardDown ? 'The board can’t be reached. The download will start once it answers.' : `Downloading “${track.title}”`,
+  );
   addOffline(key);
-  if (offlineFiles[track.id] === fileOf(track)) toast('Kept on this phone');
-  else if (boardDown) toast('The board can’t be reached. The download will start once it answers.');
-  else toast(`Downloading “${track.title}”`);
 }
 
-/* buttons and rows follow the downloads without the page being drawn again */
+/* buttons and rows follow the downloads without the page being drawn again, except the list of downloads itself */
 function paintOffline() {
+  if (document.body.dataset.v === 'downloads') return rerender();
   $$('[data-dl]').forEach(b => {
     b.innerHTML = offlineLabel(b.dataset.dl);
     b.classList.toggle('on', offlineCollections.includes(b.dataset.dl));
@@ -89,26 +113,75 @@ function setBoardDown(v) {
   if (!v) runOfflineJobs();
 }
 
+/* A song from the board, asked for again when the board is overloaded. Throws when it is out of reach. */
+async function fetchSong(file) {
+  for (let tries = 1; ; tries++) {
+    const r = await fetch(file, { cache: 'no-store' });
+    if (r.ok) return { type: r.headers.get('Content-Type') || 'audio/mp4', blob: await r.blob() };
+    const mayPass = r.status === 429 || r.status >= 500;
+    if (!mayPass || tries === DOWNLOAD_TRIES) return null;
+    await new Promise(done => setTimeout(done, DOWNLOAD_RETRY_MS));
+  }
+}
 /* Keeps one song on the phone, with its pictures. Returns false when the board is out of reach. */
 async function keepOffline(cache, track, asked) {
   const file = fileOf(track);
   if (!file || offlineFiles[track.id] === file) return true;
-  let r;
+  let song;
   try {
-    r = await fetch(file, { cache: 'no-store' });
+    song = await fetchSong(file);
   } catch {
     setBoardDown(true);
     if (asked) toast('Downloads paused: the board can’t be reached.');
     return false;
   }
-  if (!r.ok) return true;
-  await cache.put(absoluteUrl(file), r);
+  // removed by the person while it was coming
+  if (!offlineJobs.some(t => t.id === track.id)) return true;
+  if (!song) {
+    offlineFailed.set(track.id, file);
+    return true;
+  }
+  await cache.put(absoluteUrl(file), new Response(song.blob, { headers: { 'Content-Type': song.type } }));
   const old = offlineFiles[track.id];
   offlineFiles[track.id] = file;
+  offlineSizes[track.id] = song.blob.size;
   saveOffline();
   if (old && old !== file) cache.delete(absoluteUrl(old));
   for (const img of [track.large || track.cover, track.card, track.thumb]) if (img) cache.add(img).catch(() => {});
   return true;
+}
+
+/* tells when a song, an album or a playlist just asked for is all on the phone */
+function announceOffline() {
+  for (const key of offlineAwaited) {
+    const s = offlineState(key);
+    if (!s.total || s.n < s.total) continue;
+    offlineAwaited.delete(key);
+    toast(`“${offlineName(key)}” is downloaded`);
+  }
+}
+function announceFailures(ids) {
+  if (!ids.length) return;
+  const track = byId.get(ids[0]);
+  const what = ids.length === 1 && track ? `“${track.title}”` : songCount(ids.length);
+  toast(`Couldn’t download ${what}. Tap to try again`, () => retryOffline(ids));
+}
+function retryOffline(ids) {
+  ids.forEach(id => offlineFailed.delete(id));
+  offlineCollections.filter(k => offlineTracks(k)?.some(t => ids.includes(t.id))).forEach(k => offlineAwaited.add(k));
+  toast(boardDown ? 'The board can’t be reached. The download will start once it answers.' : 'Trying again…');
+  syncOffline(true);
+  paintOffline();
+}
+/* the phone refused a song, most often for want of space: the ones that follow would fail too */
+function stopOfflineJobs(error) {
+  offlineJobs.forEach(t => offlineFailed.set(t.id, fileOf(t)));
+  offlineJobs = [];
+  toast(
+    error.name === 'QuotaExceededError'
+      ? 'Downloads stopped: no space left on this phone.'
+      : 'Download failed: ' + error.message,
+  );
 }
 
 /* one song at a time, so that playback keeps the Wi-Fi it needs */
@@ -116,6 +189,7 @@ async function runOfflineJobs(asked) {
   if (offlineBusy || !CAN_KEEP_OFFLINE || boardDown) return;
   offlineBusy = true;
   paintOffline();
+  const failed = [];
   try {
     const cache = await caches.open(OFFLINE_CACHE);
     while (offlineJobs.length) {
@@ -123,10 +197,13 @@ async function runOfflineJobs(asked) {
       if (!(await keepOffline(cache, byId.get(id) || offlineJobs[0], asked))) break;
       // the list may have been made again meanwhile, without this song or in another order
       offlineJobs = offlineJobs.filter(t => t.id !== id);
+      if (offlineFailed.has(id)) failed.push(id);
       paintOffline();
+      announceOffline();
     }
+    announceFailures(failed);
   } catch (e) {
-    if (asked) toast('Download failed: ' + e.message);
+    stopOfflineJobs(e);
   } finally {
     offlineBusy = false;
     paintOffline();
@@ -141,19 +218,27 @@ function syncOffline(asked) {
   offlineCollections.forEach(k => offlineTracks(k).forEach(t => want.set(t.id, t)));
   const gone = Object.keys(offlineFiles).filter(id => !want.has(id));
   const goneUrls = gone.map(id => absoluteUrl(offlineFiles[id]));
-  gone.forEach(id => delete offlineFiles[id]);
+  gone.forEach(id => {
+    delete offlineFiles[id];
+    delete offlineSizes[id];
+  });
+  offlineFailed.forEach((file, id) => {
+    if (!want.has(id) || fileOf(want.get(id)) !== file) offlineFailed.delete(id);
+  });
   if (goneUrls.length) caches.open(OFFLINE_CACHE).then(c => goneUrls.forEach(url => c.delete(url)));
-  offlineJobs = [...want.values()].filter(t => offlineFiles[t.id] !== fileOf(t));
+  offlineJobs = [...want.values()].filter(t => offlineFiles[t.id] !== fileOf(t) && !offlineFailed.has(t.id));
   saveOffline();
   runOfflineJobs(asked);
 }
 
 function addOffline(key) {
   offlineCollections.push(key);
+  offlineAwaited.add(key);
   saveOffline();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   syncOffline(true);
   paintOffline();
+  announceOffline();
 }
 async function removeOffline(key) {
   const ok = await openModal({
@@ -167,11 +252,11 @@ async function removeOffline(key) {
   if (ok) dropOffline(key);
 }
 function dropOffline(key) {
+  offlineAwaited.delete(key);
   offlineCollections = offlineCollections.filter(k => k !== key);
   syncOffline();
   paintOffline();
   toast('Download removed');
-  if (location.hash === '#downloads') rerender();
 }
 
 document.addEventListener('click', e => {
@@ -179,9 +264,17 @@ document.addEventListener('click', e => {
   if (b) {
     e.preventDefault();
     const k = b.dataset.dl;
-    offlineCollections.includes(k) ? removeOffline(k) : addOffline(k);
+    const { failed, busy } = offlineState(k);
+    if (failed && !busy) retryOffline(offlineTracks(k).flatMap(t => (offlineFailed.has(t.id) ? [t.id] : [])));
+    else if (offlineCollections.includes(k)) removeOffline(k);
+    else addOffline(k);
     return;
   }
+  const drop = e.target.closest('[data-offdrop]');
+  if (drop) return removeOffline(drop.dataset.offdrop);
+  const cancel = e.target.closest('[data-offcancel]');
+  if (cancel) return dropOffline(cancel.dataset.offcancel);
+  if (e.target.closest('[data-offretry]')) return retryOffline([...offlineFailed.keys()]);
   if (e.target.closest('[data-offclear]')) clearOffline();
 });
 async function clearOffline() {
@@ -196,7 +289,10 @@ async function clearOffline() {
   if (!ok) return;
   offlineCollections = [];
   offlineFiles = {};
+  offlineSizes = {};
   offlineJobs = [];
+  offlineFailed.clear();
+  offlineAwaited.clear();
   saveOffline();
   await caches.delete(OFFLINE_CACHE);
   toast('Downloads removed');
@@ -206,18 +302,82 @@ async function clearOffline() {
 /* The library page lists what plays without the board */
 PAGES.downloads = () => {
   const tr = tracks.filter(t => offlineFiles[t.id]);
-  setTimeout(async () => {
-    const e = $('#offuse');
-    if (e && navigator.storage && navigator.storage.estimate) {
-      const s = await navigator.storage.estimate();
-      e.textContent = formatSpace(Math.round((s.usage || 0) / 1048576)) + ' used on this phone';
-    }
-  }, 0);
-  if (!tr.length)
-    return `<h1 class="vt">Downloaded</h1><p class="sub">Tap Download in the ⋯ menu of a song, or on the page of an album or a playlist, to listen without the board.</p>`;
-  return `<h1 class="vt">Downloaded</h1><p class="sub">${tr.length} song${tr.length === 1 ? '' : 's'} · <span id="offuse"></span></p>${playButtons()}${trackList(tr)}
+  measureOffline();
+  const title = '<h1 class="vt">Downloaded</h1>';
+  if (!tr.length && !offlineJobs.length && !offlineFailed.size)
+    return `${title}<p class="sub">Tap Download in the ⋯ menu of a song, or on the page of an album or a playlist, to listen without the board.</p>`;
+  const list = tr.length ? `<h2 class="sec">Songs</h2>${playButtons()}${trackList(tr)}` : '';
+  return `${title}<p class="sub">${songCount(tr.length)} · <span id="offuse">${offlineSpace(tr)}</span></p>${offlineJobsView()}${offlineFailedView()}${offlineCollectionsView()}${list}
   <div class="btns" style="margin-top:22px"><button class="btn outred" data-offclear>${icons.trash}Remove all downloads</button></div>`;
 };
+const songCount = n => `${n} song${n === 1 ? '' : 's'}`;
+const offlineSpace = tr => formatSpace(tr.reduce((sum, t) => sum + (offlineSizes[t.id] || 0), 0) / BYTES_PER_MB);
+const offlineRow = (cover, name, note, action) =>
+  `<div class="sr">${cover}<div class="m"><div><b>${name}</b></div><div class="note" style="margin:0">${note}</div></div>${action || '<span></span>'}</div>`;
+function offlineJobsView() {
+  if (!offlineJobs.length) return '';
+  const status = i => (boardDown ? 'Waiting for the board' : i === 0 && offlineBusy ? 'Downloading…' : 'Waiting');
+  const rows = offlineJobs
+    .slice(0, OFFLINE_JOBS_SHOWN)
+    .map((t, i) => offlineRow(coverHtml(t, 'sm'), escapeHtml(t.title), status(i)));
+  const more = offlineJobs.length - rows.length;
+  return `<h2 class="sec">In progress</h2><div id="offjobs">${rows.join('')}</div>${more > 0 ? `<p class="note">and ${more} more</p>` : ''}`;
+}
+function offlineFailedView() {
+  const failed = [...offlineFailed.keys()].filter(id => byId.has(id)).map(id => byId.get(id));
+  if (!failed.length) return '';
+  const cancel = t =>
+    offlineCollections.includes(songKey(t))
+      ? `<button type="button" class="hx" data-offcancel="${escapeHtml(songKey(t))}" aria-label="Cancel the download of ${escapeHtml(t.title)}">${icons.x}</button>`
+      : '';
+  return `<div class="hhead"><h2 class="sec">Not downloaded</h2><button type="button" class="lk" data-offretry>Try again</button></div><div id="offfailed">${failed
+    .map(t => offlineRow(coverHtml(t, 'sm'), escapeHtml(t.title), 'The download failed', cancel(t)))
+    .join('')}</div>`;
+}
+/* the space each album and playlist takes, the largest first, then the songs downloaded one by one */
+function offlineCollectionsView() {
+  const kept = key => offlineTracks(key).filter(t => offlineFiles[t.id]);
+  const bytes = tr => tr.reduce((sum, t) => sum + (offlineSizes[t.id] || 0), 0);
+  const known = offlineCollections.filter(k => offlineTracks(k));
+  const groups = known
+    .filter(k => !k.startsWith('song:'))
+    .map(key => ({ key, songs: kept(key) }))
+    .sort((a, b) => bytes(b.songs) - bytes(a.songs));
+  const rows = groups.map(({ key, songs }) =>
+    offlineRow(
+      offlineCover(key),
+      `<a href="#${key.slice(0, key.indexOf(':'))}/${encodeURIComponent(key.slice(key.indexOf(':') + 1))}">${escapeHtml(offlineName(key))}</a>`,
+      `${songCount(songs.length)} · ${offlineSpace(songs)}`,
+      `<button type="button" class="btn" data-offdrop="${escapeHtml(key)}">Remove</button>`,
+    ),
+  );
+  const singles = known.filter(k => k.startsWith('song:')).flatMap(kept);
+  if (singles.length)
+    rows.push(
+      offlineRow(
+        coverHtml(singles[0], 'sm'),
+        'Downloaded one by one',
+        `${songCount(singles.length)} · ${offlineSpace(singles)}`,
+      ),
+    );
+  return rows.length ? `<h2 class="sec">Space used</h2><div id="offspace">${rows.join('')}</div>` : '';
+}
+function offlineCover(key) {
+  const playlist = playlists.find(p => 'playlist:' + p.id === key);
+  return playlist ? playlistCover(playlist, 'sm') : coverHtml(offlineTracks(key)[0] || {}, 'sm');
+}
+/* songs downloaded before their size was noted */
+async function measureOffline() {
+  const ids = Object.keys(offlineFiles).filter(id => !(id in offlineSizes));
+  if (!ids.length) return;
+  const cache = await caches.open(OFFLINE_CACHE);
+  for (const id of ids) {
+    const kept = offlineFiles[id] && (await cache.match(absoluteUrl(offlineFiles[id])));
+    offlineSizes[id] = kept ? (await kept.blob()).size : 0;
+  }
+  saveOffline();
+  paintOffline();
+}
 PARENT_PAGE.downloads = 'library';
 PAGE_TITLES.downloads = 'Downloaded';
 LIBRARY_PAGES.add('downloads');
