@@ -43,4 +43,4 @@ The board's certificate lasts 800 days, the most iOS accepts. Rerunning `install
 
 ## Hardening the board
 
-Change the `debian` password (`passwd`), then run `sudo sh tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, the default nginx page on port 80, and LLMNR name lookups on port 5355, which BeagleMusic does not need. It also sets up the board as described in [Watchdogs](board.md#watchdogs), [SD card](board.md#sd-card) and [System updates](board.md#system-updates). Running it again changes nothing more.
+Change the `debian` password (`passwd`), then run `sudo sh scripts/tune-board.sh`. It turns off the Cockpit, Cloud9 and Node-RED web services when the image includes them, the default nginx page on port 80, and LLMNR name lookups on port 5355, which BeagleMusic does not need. It also sets up the board as described in [Watchdogs](board.md#watchdogs), [SD card](board.md#sd-card) and [System updates](board.md#system-updates). Running it again changes nothing more.

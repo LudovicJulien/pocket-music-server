@@ -9,7 +9,7 @@
 # The board's certificate is made again when its names or addresses change, and a month before it expires. iOS refuses
 # certificates valid more than 825 days.
 #
-# Usage: TLS=/etc/beaglemusic/tls NAME=beaglebone ADDRESSES="$(hostname -I)" HOSTS="music.example" sh local-tls.sh
+# Usage: TLS=/etc/beaglemusic/tls NAME=beaglebone ADDRESSES="$(hostname -I)" HOSTS="music.example" sh scripts/local-tls.sh
 # Prints "new authority" when phones must install the authority again.
 set -e
 : "${TLS:?TLS must name the folder of the certificates}" "${NAME:?NAME must be the name of the board}"

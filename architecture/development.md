@@ -5,10 +5,10 @@
 Same page and same service, without the board. Useful to work on the page or try searching and downloading for real.
 
 1. Install Python 3, then `pip install -U yt-dlp`, and Node 22 or later.
-2. Run `python dev.py` (or double-click `dev.bat` on Windows).
+2. Run `python scripts/dev.py` (or double-click `scripts/dev.bat` on Windows).
 3. Open `http://localhost:8888`.
 
-The page is put together from `site/` on every reload, so edits show up at once. Offline listening works there too: browsers treat `localhost` as secure. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python dev.py`.
+The page is put together from `site/` on every reload, so edits show up at once. Offline listening works there too: browsers treat `localhost` as secure. Music, covers and profiles go to `dev/`; delete it to start over. For an API key: `YOUTUBE_API_KEY=... python scripts/dev.py`.
 
 ## Code layout
 
@@ -48,13 +48,19 @@ site/           the web app
   css/          the styles, joined into app.css in the order of their names
   js/           the script, joined into app.js the same way and sharing one scope, as one file would
   sw.js         the service worker: the app and downloaded songs without the board
-bundle.py       builds index.html, app.css and app.js; their names carry a version, so phones keep them until they change
-csp.py          the Content-Security-Policy
-install.sh      board installer
-nginx-site.sh   the nginx site, written by install.sh
-tune-board.sh   board setup: unused web and network services off, fewer SD card writes, hardware watchdog, security updates
-e2e/            browser tests, run by e2e.sh
-dev.py          local development server
+install.sh      installs or updates the app on the server
+scripts/
+  dev.py          local development server (dev.bat starts it on Windows)
+  check.sh        everything CI checks
+  e2e.sh          runs the browser tests in Docker
+  lint-js.js      ESLint on the page's script, as bundle.py joins it
+  bundle.py       builds index.html, app.css and app.js; their names carry a version, so phones keep them until they change
+  csp.py          the Content-Security-Policy
+  nginx-site.sh   the nginx site, written by install.sh
+  local-tls.sh    the certificate for HTTPS on the home network, made by install.sh
+  tune-board.sh   board setup: unused web and network services off, fewer SD card writes, hardware watchdog, security updates
+tests/          tests of the service, the page's build and the nginx site
+e2e/            browser tests
 ```
 
 ## Tests
@@ -62,11 +68,11 @@ dev.py          local development server
 ```sh
 pip install -r requirements-dev.txt   # ruff and mypy, at the versions CI uses
 npm ci                                # Prettier and ESLint, for the page
-sh check.sh                           # what CI runs: lint, format, types, shell scripts, tests, browser tests
+sh scripts/check.sh                   # what CI runs: lint, format, types, shell scripts, tests, browser tests
 git config core.hooksPath .githooks   # once per clone: check.sh runs before every push
 ```
 
-`check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. Without shellcheck installed, it only checks the shell scripts for syntax. `E2E=0 sh check.sh` leaves the browser tests out.
+`check.sh` needs Docker for the nginx test and the browser tests; it takes about a minute. Without shellcheck installed, it only checks the shell scripts for syntax. `E2E=0 sh scripts/check.sh` leaves the browser tests out.
 
 The pre-push hook checks each commit as it will be pushed, so changes not yet committed neither help nor hurt, and refuses the push when a check fails. The tools are pinned because a new release can add rules that fail code that passed before; raise a version in `requirements-dev.txt` or `package.json` on purpose, and fix what it finds in the same commit.
 

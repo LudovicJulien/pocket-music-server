@@ -1,7 +1,7 @@
 """Browser tests: the real page and service (dev.py) on a small library, in Chromium and in WebKit, Safari's engine,
 on an iPhone-sized touch screen.
 
-Run with  sh e2e.sh  (in the Playwright Docker image, which has both browsers and what they need).
+Run with  sh scripts/e2e.sh  (in the Playwright Docker image, which has both browsers and what they need).
 """
 
 import json
@@ -116,7 +116,11 @@ class Board:
         )
         self.log = open(os.path.join(self.dir, "dev.log"), "wb")  # noqa: SIM115 (open while the board runs)
         self.proc = subprocess.Popen(
-            [sys.executable, os.path.join(ROOT, "dev.py")], cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT
+            [sys.executable, os.path.join(ROOT, "scripts", "dev.py")],
+            cwd=ROOT,
+            env=env,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
         )
         self.url = f"http://localhost:{self.port}/"
         for _ in range(100):

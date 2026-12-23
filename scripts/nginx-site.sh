@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints the nginx site of BeagleMusic: install.sh writes it to /etc/nginx/sites-available/beaglemusic, and
 # tests/test_nginx.py has real nginx builds check it.
-# Usage:  SITE=/home/debian/www TLS=/etc/beaglemusic/tls sh nginx-site.sh
+# Usage:  SITE=/home/debian/www TLS=/etc/beaglemusic/tls sh scripts/nginx-site.sh
 # NGINX_VERSION may name the version to write for, instead of the installed one.
 # NETWORK=tailscale TS_NAME=<board>.<tailnet>.ts.net: only devices of the tailnet get in, on https://TS_NAME with the
 # certificate Tailscale gives ($TLS/tailscale.crt). Otherwise (NETWORK=lan) every device of the home network does.

@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [os.path.join(ROOT, "server"), ROOT]
+sys.path[:0] = [os.path.join(ROOT, "server"), os.path.join(ROOT, "scripts")]
 
 from beaglemusic import __main__ as main_module  # noqa: E402
 from beaglemusic import api  # noqa: E402
@@ -287,7 +287,7 @@ class LocalTlsTest(unittest.TestCase):
 
     def make(self, hosts="music.example"):
         env = dict(os.environ, TLS=self.dir, NAME="beaglebone", ADDRESSES=self.ADDRESSES, HOSTS=hosts)
-        script = os.path.join(ROOT, "local-tls.sh")
+        script = os.path.join(ROOT, "scripts", "local-tls.sh")
         return subprocess.run(["sh", script], env=env, capture_output=True, text=True, check=True).stdout.strip()
 
     def trusted(self, cert):

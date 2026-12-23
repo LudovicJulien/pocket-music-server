@@ -210,7 +210,7 @@ chmod 755 "$TLS"
 NAME=$(echo "${BOARD_NAME:-$(hostname)}" | tr '[:upper:]' '[:lower:]')
 if [ "$NETWORK" = lan ]; then
   HOSTS=$(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('allowed_hosts') or []))" "$APP/config.json")
-  MADE=$(TLS="$TLS" NAME="$NAME" ADDRESSES="$(hostname -I)" HOSTS="$HOSTS" sh "$HERE/local-tls.sh")
+  MADE=$(TLS="$TLS" NAME="$NAME" ADDRESSES="$(hostname -I)" HOSTS="$HOSTS" sh "$HERE/scripts/local-tls.sh")
   if [ "$MADE" = "new authority" ]; then
     echo "  New certificate authority: install beaglemusic-ca.crt on each phone again (architecture/security.md, HTTPS)."
   fi
@@ -284,7 +284,7 @@ fi
 # The policy only lets the board's own scripts run (app.js), and inline ones by their hash.
 mkdir -p /etc/nginx/snippets
 cat > /etc/nginx/snippets/beaglemusic-headers.conf <<EOF
-add_header Content-Security-Policy "$(python3 "$HERE/csp.py" "$HERE/site/index.html")" always;
+add_header Content-Security-Policy "$(python3 "$HERE/scripts/csp.py" "$HERE/site/index.html")" always;
 add_header X-Content-Type-Options nosniff always;
 add_header Referrer-Policy same-origin always;
 EOF
@@ -292,7 +292,7 @@ EOF
 # The site itself, written by its own script so that the tests can check it with nginx. A site that nginx
 # refuses would stop nginx at the next boot: the previous one is put back.
 NGINX_SITE=/etc/nginx/sites-available/beaglemusic
-SITE="$SITE" TLS="$TLS" NETWORK="$NETWORK" TS_NAME="$TS_NAME" sh "$HERE/nginx-site.sh" > "$NGINX_SITE.new"
+SITE="$SITE" TLS="$TLS" NETWORK="$NETWORK" TS_NAME="$TS_NAME" sh "$HERE/scripts/nginx-site.sh" > "$NGINX_SITE.new"
 [ -f "$NGINX_SITE" ] && cp "$NGINX_SITE" "$NGINX_SITE.old"
 mv "$NGINX_SITE.new" "$NGINX_SITE"
 # Earlier versions named this site "monsite". Both would listen on port 8888.
@@ -306,7 +306,7 @@ if ! nginx -t; then
 fi
 rm -f "$NGINX_SITE.old"
 # The page is put together from site/css and site/js into index.html, app.css and app.js.
-python3 "$HERE/bundle.py" "$HERE/site" "$SITE"
+python3 "$HERE/scripts/bundle.py" "$HERE/site" "$SITE"
 # nginx serves these files as they are (gzip_static): compressing on every visit cost 63 ms of CPU on the board.
 for f in index.html app.css app.js; do
   gzip -9 -k -f "$SITE/$f"

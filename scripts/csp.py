@@ -2,7 +2,7 @@
 
 Only the page's own scripts may run: files from the board, and inline scripts by their hash, so compute the policy
 again whenever an inline script changes. The page has none today: its script is app.js, see bundle.py.
-Usage: python3 csp.py site/index.html
+Usage: python3 scripts/csp.py site/index.html
 """
 
 import base64

@@ -1,10 +1,10 @@
 {
   "private": true,
-  "description": "Tools that check the page: Prettier formats site/, ESLint checks site/js (see check.sh).",
+  "description": "Tools that check the page: Prettier formats site/, ESLint checks site/js (see scripts/check.sh).",
   "type": "module",
   "scripts": {
     "format": "prettier --write site",
-    "lint": "prettier --check site && node lint-js.js"
+    "lint": "prettier --check site && node scripts/lint-js.js"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

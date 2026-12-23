@@ -3,7 +3,7 @@
 # network services it does not need, writes less to the SD card, lets the hardware watchdog restart a frozen board,
 # and installs security updates on its own.
 # Safe to run again.
-# Run on the board:  sudo sh tune-board.sh
+# Run on the board:  sudo sh scripts/tune-board.sh
 # To undo:  sudo systemctl enable --now cockpit.socket
 #           sudo mv /etc/nginx/default.disabled /etc/nginx/sites-enabled/default && sudo systemctl reload nginx
 #           sudo rm /etc/systemd/journald.conf.d/beaglemusic.conf /etc/systemd/system.conf.d/beaglemusic-watchdog.conf
@@ -11,7 +11,7 @@
 #           sudo rm /etc/systemd/resolved.conf.d/beaglemusic.conf, then reboot
 set -e
 
-[ "$(id -u)" = "0" ] || { echo "Run:  sudo sh tune-board.sh"; exit 1; }
+[ "$(id -u)" = "0" ] || { echo "Run:  sudo sh scripts/tune-board.sh"; exit 1; }
 
 # Cockpit, Cloud9 and Node-RED (old and current unit names) give control of the board from a browser.
 for u in cockpit.socket cockpit.service cloud9.socket cloud9.service bb-code-server.service \

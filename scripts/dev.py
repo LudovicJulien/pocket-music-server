@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Run BeagleMusic locally (Windows, macOS, Linux, WSL) with the same page and server as on the board.
 
-    python dev.py        ->  http://localhost:8888
+    python scripts/dev.py  ->  http://localhost:8888
 
 The page is built from site/ on every request (see bundle.py), so edits show up on reload.
 Music, covers and profiles go to dev/.
 Searching and downloading for real need  pip install -U yt-dlp  and Node 22+.
-Optional YouTube API key:  YOUTUBE_API_KEY=... python dev.py
-Other ports or folder (the browser tests use them):  PORT=8888 API_PORT=8890 BM_DEV_DIR=dev python dev.py
+Optional YouTube API key:  YOUTUBE_API_KEY=... python scripts/dev.py
+Other ports or folder (the browser tests use them):  PORT=8888 API_PORT=8890 BM_DEV_DIR=dev python scripts/dev.py
 """
 
 import email.utils
@@ -30,7 +30,7 @@ from typing import Any
 import bundle
 import csp
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 DEV = Path(os.environ.get("BM_DEV_DIR") or ROOT / "dev").resolve()
 WWW = DEV / "www"

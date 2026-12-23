@@ -47,7 +47,7 @@ class NginxSiteTest(unittest.TestCase):
         env = {**os.environ, "SITE": SITE, "TLS": TLS, "NGINX_VERSION": version + ".0", "NETWORK": network}
         env["TS_NAME"] = TS_NAME
         r = subprocess.run(
-            ["sh", os.path.join(ROOT, "nginx-site.sh")], env=env, capture_output=True, text=True, check=True
+            ["sh", os.path.join(ROOT, "scripts", "nginx-site.sh")], env=env, capture_output=True, text=True, check=True
         )
         return r.stdout
 

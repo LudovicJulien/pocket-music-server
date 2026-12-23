@@ -50,7 +50,7 @@ ssh <user>@<server-ip>
 
 Put a recent [Debian image](https://www.beagleboard.org/distros) on a microSD card and start the board from it. BeagleBoard's [guide](https://docs.beagleboard.org/boards/beaglebone/black/) shows how. Then connect with `ssh debian@beaglebone.local` and choose your own password with `passwd`.
 
-After step 2, also run `sudo sh tune-board.sh`. It turns off the services the image starts by default, spares the SD card and installs security updates every day, restarting the board at 4 am when one needs it. Leave it out on a server that does other work: it changes settings of the whole system. [Hardening the board](architecture/security.md#hardening-the-board) lists them.
+After step 2, also run `sudo sh scripts/tune-board.sh`. It turns off the services the image starts by default, spares the SD card and installs security updates every day, restarting the board at 4 am when one needs it. Leave it out on a server that does other work: it changes settings of the whole system. [Hardening the board](architecture/security.md#hardening-the-board) lists them.
 
 </details>
 

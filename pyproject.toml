@@ -1,6 +1,7 @@
 [tool.ruff]
 target-version = "py311"
 line-length = 120
+src = [".", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM", "PL", "C90", "I", "ANN", "BLE", "S110", "ERA"]
@@ -17,8 +18,8 @@ max-complexity = 10
 
 [tool.mypy]
 python_version = "3.11"
-files = ["server/beaglemusic", "dev.py", "bundle.py", "csp.py"]
-mypy_path = "server"
+files = ["server/beaglemusic", "scripts"]
+mypy_path = "server:scripts"
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true

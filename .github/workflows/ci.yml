@@ -20,11 +20,11 @@ jobs:
           node-version: 22
       - run: pip install -r requirements-dev.txt yt-dlp
       - run: npm ci
-      - run: sh check.sh -v
+      - run: sh scripts/check.sh -v
         env:
           E2E: "0"
   e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sh e2e.sh -v
+      - run: sh scripts/e2e.sh -v

@@ -3,7 +3,7 @@
 The JavaScript parts are joined inside one function, so they share a single scope as if they were one file: a part
 may call a function declared in a later one. index.html names both files with a version taken from their content,
 so that a phone fetches them again when they change and keeps them otherwise.
-Usage: python3 bundle.py site OUT_DIR   (writes index.html, app.css and app.js there)
+Usage: python3 scripts/bundle.py site OUT_DIR   (writes index.html, app.css and app.js there)
 """
 
 import hashlib
