@@ -1,0 +1,70 @@
+<!doctype html>
+<!-- The steps of a download, shown in architecture/features.md, drawn after
+     https://github.com/cathrynlavery/diagram-design (MIT). images/song.png and images/song-dark.png are pictures of it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a song gets into the library</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root { --paper:#f7f9fd; --ink:#101b33; --muted:#51607d; --rule:rgba(16,27,51,.16); --fill:#ffffff; --accent:#9a5200; --tint:#fdf1da; --link:#1f5fbf; --zone:#ecf1fa; }
+@media (prefers-color-scheme: dark) { :root { --paper:#0b1224; --ink:#f2f5fc; --muted:#a3b1cc; --rule:rgba(242,245,252,.18); --fill:#131d36; --accent:#f7c873; --tint:#2a2a30; --link:#7fb0ff; --zone:#111a2e; } }
+body { margin:0; background:var(--paper); }
+.frame { overflow-x:auto; }
+svg { display:block; min-width:880px; width:880px; margin:0 auto; }
+.mask { fill:var(--paper); }
+.hair { stroke:var(--muted); stroke-opacity:.5; }
+.rail { fill:var(--ink); fill-opacity:.06; }
+.rail.odd { fill-opacity:.11; }
+.rail.focal { fill:var(--tint); fill-opacity:1; }
+.guide { stroke:var(--muted); stroke-opacity:.5; }
+.guide.focal { stroke:var(--accent); stroke-opacity:1; }
+.med { fill:var(--fill); stroke:var(--muted); }
+.med.focal { fill:var(--tint); stroke:var(--accent); stroke-width:1.5; }
+.icon { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+.icon.focal { stroke:var(--accent); }
+.name { font:600 15px 'Geist',system-ui,sans-serif; fill:var(--ink); }
+.sub { font:400 11px 'Geist Mono',ui-monospace,monospace; fill:var(--muted); }
+.num { font:500 10px 'Geist Mono',ui-monospace,monospace; fill:var(--muted); text-anchor:middle; }
+.num.focal, .name.focal { fill:var(--accent); }
+.eyebrow { font:500 10px 'Geist Mono',ui-monospace,monospace; letter-spacing:.14em; fill:var(--muted); }
+</style>
+</head>
+<body>
+<div class="frame">
+<svg viewBox="0 0 880 296" role="img" aria-labelledby="song-title song-desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="song-title">How a song gets into the library</title>
+  <desc id="song-desc">Six steps: choose a song on the phone, wait in the queue, download with yt-dlp, identify the artist and album, listen, then ffmpeg makes thumbnails and evens the volume in the background.</desc>
+  <rect class="mask" width="880" height="296" rx="14"/>
+  <path class="hair" fill="none" d="M26 56V48H154V56"/><text class="eyebrow" x="90" y="36" text-anchor="middle">ON YOUR PHONE</text>
+  <path class="hair" fill="none" d="M166 56V48H714V56"/><text class="eyebrow" x="440" y="36" text-anchor="middle">ON THE SERVER, ONE SONG AT A TIME</text>
+  <path class="hair" fill="none" d="M726 56V48H854V56"/><text class="eyebrow" x="790" y="36" text-anchor="middle">IN BACKGROUND</text>
+  <rect class="rail" data-role="rail" data-step="s1" data-index="1" x="20" y="128" width="140" height="40"/>
+  <rect class="rail odd" data-role="rail" data-step="s2" data-index="2" x="160" y="128" width="140" height="40"/>
+  <rect class="rail" data-role="rail" data-step="s3" data-index="3" x="300" y="128" width="140" height="40"/>
+  <rect class="rail odd" data-role="rail" data-step="s4" data-index="4" x="440" y="128" width="140" height="40"/>
+  <rect class="rail focal" data-role="rail" data-step="s5" data-index="5" data-focal="true" x="580" y="128" width="140" height="40"/>
+  <rect class="rail odd" data-role="rail" data-step="s6" data-index="6" x="720" y="128" width="140" height="40"/>
+  <text class="num" data-role="number" data-step="s1" x="90" y="84">01</text><line class="guide" x1="90" y1="92" x2="90" y2="108"/>
+  <circle class="mask" cx="90" cy="148" r="32"/><circle class="med" data-role="medallion" data-step="s1" cx="90" cy="148" r="32"/><g class="icon" transform="translate(78 136)" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/></g>
+  <text class="name" x="90" y="212" text-anchor="middle">Choose</text><text class="sub" x="90" y="236" text-anchor="middle">a search result</text><text class="sub" x="90" y="252" text-anchor="middle">or a pasted link</text>
+  <text class="num" data-role="number" data-step="s2" x="230" y="84">02</text><line class="guide" x1="230" y1="92" x2="230" y2="108"/>
+  <circle class="mask" cx="230" cy="148" r="32"/><circle class="med" data-role="medallion" data-step="s2" cx="230" cy="148" r="32"/><g class="icon" transform="translate(218 136)" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6.500V12l3.500 2.500"/></g>
+  <text class="name" x="230" y="212" text-anchor="middle">Wait</text><text class="sub" x="230" y="236" text-anchor="middle">5 songs at most,</text><text class="sub" x="230" y="252" text-anchor="middle">60 s between two</text>
+  <text class="num" data-role="number" data-step="s3" x="370" y="84">03</text><line class="guide" x1="370" y1="92" x2="370" y2="108"/>
+  <circle class="mask" cx="370" cy="148" r="32"/><circle class="med" data-role="medallion" data-step="s3" cx="370" cy="148" r="32"/><g class="icon" transform="translate(358 136)" aria-hidden="true"><path d="M12 3v12M7.500 10.500L12 15l4.500-4.500M4 20.500h16"/></g>
+  <text class="name" x="370" y="212" text-anchor="middle">Download</text><text class="sub" x="370" y="236" text-anchor="middle">yt-dlp takes the</text><text class="sub" x="370" y="252" text-anchor="middle">audio and image</text>
+  <text class="num" data-role="number" data-step="s4" x="510" y="84">04</text><line class="guide" x1="510" y1="92" x2="510" y2="108"/>
+  <circle class="mask" cx="510" cy="148" r="32"/><circle class="med" data-role="medallion" data-step="s4" cx="510" cy="148" r="32"/><g class="icon" transform="translate(498 136)" aria-hidden="true"><path d="M3 4h8.500L21 13.500 13.500 21 4 11.500V4z"/><path d="M8 8.500h.01"/></g>
+  <text class="name" x="510" y="212" text-anchor="middle">Identify</text><text class="sub" x="510" y="236" text-anchor="middle">artist and title;</text><text class="sub" x="510" y="252" text-anchor="middle">Deezer if YouTube</text><text class="sub" x="510" y="268" text-anchor="middle">has no album</text>
+  <text class="num focal" data-role="number" data-step="s5" x="650" y="84">05</text><line class="guide focal" x1="650" y1="92" x2="650" y2="108"/>
+  <circle class="mask" cx="650" cy="148" r="32"/><circle class="med focal" data-role="medallion" data-step="s5" data-focal="true" cx="650" cy="148" r="32"/><g class="icon focal" transform="translate(638 136)" aria-hidden="true"><path d="M7 4.500v15L19.500 12z"/></g>
+  <text class="name focal" x="650" y="212" text-anchor="middle">Listen</text><text class="sub" x="650" y="236" text-anchor="middle">the song is in</text><text class="sub" x="650" y="252" text-anchor="middle">the library</text>
+  <text class="num" data-role="number" data-step="s6" x="790" y="84">06</text><line class="guide" x1="790" y1="92" x2="790" y2="108"/>
+  <circle class="mask" cx="790" cy="148" r="32"/><circle class="med" data-role="medallion" data-step="s6" cx="790" cy="148" r="32"/><g class="icon" transform="translate(778 136)" aria-hidden="true"><path d="M3 10v4M7.500 6v12M12 3v18M16.500 7v10M21 10v4"/></g>
+  <text class="name" x="790" y="212" text-anchor="middle">Polish</text><text class="sub" x="790" y="236" text-anchor="middle">ffmpeg makes the</text><text class="sub" x="790" y="252" text-anchor="middle">thumbnails, then</text><text class="sub" x="790" y="268" text-anchor="middle">evens the volume</text>
+</svg>
+</div>
+</body>
+</html>
