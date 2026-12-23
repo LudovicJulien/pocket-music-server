@@ -84,9 +84,9 @@ The pre-push hook checks each commit as it will be pushed, so changes not yet co
 
 ## The diagrams
 
-Each diagram is a web page with a light and a dark theme that follow the browser's. Their look follows [diagram-design](https://github.com/cathrynlavery/diagram-design). After a change, take a picture of the page in each theme, at double size, into `images/`.
+Each diagram is a web page in `architecture/diagrams/`, with a light and a dark theme that follow the browser's. Their look follows [diagram-design](https://github.com/cathrynlavery/diagram-design). After a change, take a picture of the page in each theme, at double size, into `images/`.
 
 | Page | Shown in | Size | Pictures |
 |---|---|---|---|
-| `architecture/diagram.html` | `architecture/README.md` | 880 × 552 | `architecture.png`, `architecture-dark.png` |
-| `architecture/song.html` | `architecture/features.md` | 880 × 296 | `song.png`, `song-dark.png` |
+| `architecture/diagrams/architecture.html` | `architecture/README.md` | 880 × 552 | `architecture.png`, `architecture-dark.png` |
+| `architecture/diagrams/song.html` | `architecture/features.md` | 880 × 296 | `song.png`, `song-dark.png` |
