@@ -473,8 +473,8 @@ const PAGES = {
 let jobTimer = null;
 function addView() {
   return `<h1 class="vt">Add music</h1><p class="sub" id="free">&nbsp;</p>
- <div class="panel"><h3>Search YouTube</h3><div id="srcbox"></div></div>
- <div class="panel"><h3>Downloads</h3><div id="jobs"><p class="note">No downloads yet.</p></div></div>
+ <div id="srcbox"></div>
+ <div class="panel"><h3>Downloads</h3><p class="note">One song at a time, a minute apart, so that YouTube does not block the board. Up to 5 can wait.</p><div id="jobs"></div></div>
  <div class="panel" id="trash" hidden><h3>Trash</h3><div id="trashl"></div></div>
  <div class="panel"><h3>Board status</h3><div id="health"><p class="note">Reading the board status…</p></div></div>`;
 }
@@ -617,35 +617,63 @@ function drawSearchBox() {
     b.innerHTML = `<div class="warn">The BeagleBone service is not responding. On the board: <code>sudo systemctl status beaglemusic</code>.</div>`;
     return;
   }
-  const s = boardStatus.sources.youtube || {},
-    sr = s.search || s.enabled;
-  b.innerHTML = `<form class="fld ac" id="ysf" autocomplete="off"><input id="ysq" placeholder="Artist, song or genre…" role="combobox" aria-expanded="false" aria-controls="ysg" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" ${sr ? '' : 'disabled'}><button class="btn pri" ${sr ? '' : 'disabled'}>${icons.search}Search</button><ul class="sg" id="ysg" role="listbox" hidden></ul></form>
-  ${sr && !s.enabled ? '<p class="note">The board cannot download yet. See the message below.</p>' : ''}<div id="yres"></div>
-  <form class="fld" id="yf" style="margin-top:18px"><input id="yu" placeholder="…or paste a YouTube video link" ${s.enabled ? '' : 'disabled'}><button class="btn pri" ${s.enabled ? '' : 'disabled'}>${icons.plus}Add</button></form>
-  ${s.enabled ? '<p class="note">To avoid being blocked by YouTube, songs download one at a time, with a 1-minute pause in between and up to 5 waiting.</p>' : `<div class="warn">${escapeHtml(s.reason)}</div>`}`;
+  const youtube = boardStatus.sources.youtube || {},
+    canSearch = youtube.search || youtube.enabled;
+  b.innerHTML = `<form class="ysf ac" id="ysf" autocomplete="off"><span class="ysi">${icons.search}</span><input id="ysq" placeholder="Search YouTube or paste a link" aria-label="Search YouTube or paste a link" role="combobox" aria-expanded="false" aria-controls="ysg" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" ${canSearch ? '' : 'disabled'}><button type="button" class="ysx" id="ysx" aria-label="Clear" hidden>${icons.x}</button><ul class="sg" id="ysg" role="listbox" hidden></ul></form>
+  ${youtube.enabled ? '' : `<div class="warn">${escapeHtml(youtube.reason)}</div>`}<div id="yres"></div>`;
   $('#ysf').onsubmit = e => {
     e.preventDefault();
     hideSuggestions();
-    searchYoutube();
+    const link = youtubeLink($('#ysq').value);
+    if (link) addLink(link);
+    else searchYoutube();
+  };
+  $('#ysx').onclick = () => {
+    clearSearchBox();
+    $('#ysq').focus();
   };
   initSuggestions();
-  $('#yf').onsubmit = async e => {
-    e.preventDefault();
-    const u = $('#yu').value.trim();
-    if (!u) return;
-    try {
-      await api('add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'youtube', url: u }),
-      });
-      $('#yu').value = '';
-      toast('Download started');
-      pollJobs();
-    } catch (er) {
-      toast(er.message);
-    }
-  };
+}
+const canDownload = () => !!boardStatus && boardStatus.sources.youtube.enabled;
+/* the YouTube address in a text, or '': phones share a link with the title before it, or without https:// */
+function youtubeLink(text) {
+  const found = text.match(/(?:^|\s)(?:https?:\/\/)?((?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\/\S+)/i);
+  return found ? 'https://' + found[1] : '';
+}
+function showResults(html, videos) {
+  stopPreview();
+  const box = $('#yres');
+  box.results = videos || [];
+  box.innerHTML = html;
+}
+function clearSearchBox() {
+  $('#ysq').value = '';
+  hideSuggestions();
+  showLink('');
+  showResults('');
+}
+/* the field turns from a search into a link to add */
+function showLink(link) {
+  $('#ysf').classList.toggle('link', !!link);
+  $('.ysi').innerHTML = link ? icons.link : icons.search;
+  $('#ysx').hidden = !$('#ysq').value;
+  if (!link) {
+    if ($('#yres .yl')) showResults('');
+    return;
+  }
+  const id = (link.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/)([\w-]{11})/) || [])[1],
+    cover = id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
+  showResults(
+    `<div class="yl">${coverHtml({ title: link, cover })}<div class="yl-t"><b>YouTube link</b><span>${escapeHtml(link.replace('https://', ''))}</span></div><button type="button" class="btn pri" data-addlink ${canDownload() ? '' : 'disabled'}>${icons.plus}Add to library</button></div>`,
+  );
+}
+async function addLink(link) {
+  const button = $('[data-addlink]');
+  if (!button || button.disabled) return;
+  if (await queueDownload(button, { url: link, title: 'YouTube link' })) {
+    clearSearchBox();
+    pollJobs();
+  }
 }
 
 let suggestTimer = 0,
@@ -684,6 +712,7 @@ function pickSuggestion(i) {
   if (!q || !suggestList[i]) return;
   q.value = suggestList[i];
   hideSuggestions();
+  $('#ysx').hidden = false;
   searchYoutube();
 }
 function markSuggestion() {
@@ -697,8 +726,10 @@ function initSuggestions() {
   if (!q) return;
   q.addEventListener('input', () => {
     clearTimeout(suggestTimer);
-    const v = q.value.trim();
-    if (v.length < 2) {
+    const v = q.value.trim(),
+      link = youtubeLink(v);
+    showLink(link);
+    if (link || v.length < 2) {
       hideSuggestions();
       return;
     }
@@ -743,26 +774,29 @@ function initSuggestions() {
     }
   });
 }
+const videoRow = (video, i) =>
+  `<div class="yr"><button type="button" class="dcv" data-dpv="${i}" aria-pressed="false" aria-label="Preview ${escapeHtml(video.title)}">${coverHtml(video)}<span class="dpl">${icons.play}</span></button><div class="yr-t"><b>${escapeHtml(video.title)}</b><span>${escapeHtml(video.artist)} · ${video.inlib ? 'In your library' : formatTime(video.duration)}</span></div><button type="button" class="yadd" data-addy="${i}" aria-label="${video.inlib ? 'Already in your library' : `Add ${escapeHtml(video.title)}`}" ${canDownload() && !video.inlib ? '' : 'disabled'}>${video.inlib ? icons.check : icons.plus}</button></div>`;
 async function searchYoutube() {
-  const q = $('#ysq').value.trim();
+  const field = $('#ysq'),
+    q = field.value.trim();
   if (!q) return;
-  const r = $('#yres');
-  r.innerHTML = '<div style="margin-top:14px">' + skeleton('rows') + '</div>';
+  /* puts the keyboard away, to make room for the results */
+  field.blur();
+  showResults(skeleton('rows'));
+  const box = $('#yres'),
+    waiting = box.firstChild;
+  let html,
+    videos = [];
   try {
-    const answer = await api('search?q=' + encodeURIComponent(q));
-    r.results = answer.results;
-    const ok = boardStatus && boardStatus.sources.youtube.enabled;
-    r.innerHTML = answer.results.length
-      ? answer.results
-          .map(
-            (track, i) =>
-              `<div class="sr">${coverHtml(track, 'sm')}<div class="m"><div><b>${escapeHtml(track.title)}</b></div><div class="note" style="margin:0">${escapeHtml(track.artist)} · ${formatTime(track.duration)}</div></div><div style="display:flex;gap:6px"><a class="btn" href="${escapeHtml(track.url)}" target="_blank" rel="noopener" aria-label="Open on YouTube">${icons.next}</a><button class="btn pri" data-addy="${i}" ${ok && !track.inlib ? '' : 'disabled'}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div></div>`,
-          )
-          .join('')
-      : '<p class="note" style="margin-top:12px">No videos found. Try another word, or a genre (“chill”, “piano”).</p>';
+    videos = (await api('search?q=' + encodeURIComponent(q))).results;
+    html = videos.length
+      ? videos.map(videoRow).join('')
+      : '<p class="note">No videos found. Try another word, or a genre (“chill”, “piano”).</p>';
   } catch (e) {
-    r.innerHTML = `<div class="warn">${escapeHtml(e.message)}</div>`;
+    html = `<div class="warn">${escapeHtml(e.message)}</div>`;
   }
+  /* the field was cleared, another search started or the page closed meanwhile */
+  if (waiting.isConnected) showResults(html, videos);
 }
 function renderJobs(jobs) {
   const j = $('#jobs');
@@ -774,7 +808,7 @@ function renderJobs(jobs) {
             `<div class="job ${x.status}"><div>${escapeHtml(x.label)}</div><div class="msg">${escapeHtml(x.message || x.status)}</div>${x.status === 'running' ? `<div class="bar"><i style="width:${x.progress || 0}%"></i></div>` : ''}</div>`,
         )
         .join('')
-    : '<p class="note">No downloads yet.</p>';
+    : '';
 }
 let lastDone = 0;
 async function pollJobs() {

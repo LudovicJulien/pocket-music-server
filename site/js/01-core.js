@@ -201,6 +201,9 @@ const icons = {
   plast: strokeIcon(
     '<path d="M10.5 6H20M10.5 12H20M10.5 18H20"/><path d="M3.5 15.6v4.8L7.4 18z" fill="currentColor"/>',
   ),
+  link: strokeIcon(
+    '<path d="M10 14a4 4 0 0 0 5.700 0l3.200-3.200a4 4 0 0 0-5.700-5.700L12 6.300M14 10a4 4 0 0 0-5.700 0l-3.200 3.200a4 4 0 0 0 5.700 5.700l1.200-1.200"/>',
+  ),
   ext: strokeIcon(
     '<path d="M13.5 4.5H19.5V10.5M19 5l-8 8M17.5 14v3.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2H10"/>',
   ),

@@ -1179,6 +1179,148 @@ body.is-playing #ncv .cv {
   }
 }
 
+/* the Add page: one field for a search or a link, then the videos found or the link to add */
+#srcbox {
+  max-width: 760px;
+  margin-bottom: 26px;
+}
+.ysf {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding-left: 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.ysf:focus-within {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.32);
+}
+.ysi {
+  flex: none;
+  font-size: 20px;
+  color: var(--dim);
+}
+.ysf.link .ysi {
+  color: var(--accent);
+}
+.ysf input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  text-overflow: ellipsis;
+}
+.ysf input::placeholder {
+  color: var(--dim);
+}
+.ysx {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 100%;
+}
+.ysx[hidden] {
+  display: none;
+}
+.ysx svg {
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+#yres:not(:empty) {
+  margin-top: 16px;
+}
+.yr {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) 44px;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 0;
+}
+.yr .cv,
+.yl .cv {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 10px;
+}
+.yr .dpl {
+  right: 6px;
+  bottom: 6px;
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.yr-t b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.yr-t span,
+.yl-t span {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--dim);
+}
+.yadd {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  justify-self: end;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--accent);
+  font-size: 20px;
+  transition: transform 0.15s;
+}
+.yadd:active {
+  transform: scale(0.9);
+}
+.yadd[disabled] {
+  background: none;
+  color: var(--dim);
+}
+.yl {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--bg2);
+}
+.yl-t b {
+  font-size: 16px;
+}
+.yl .btn {
+  grid-column: 1/-1;
+  justify-content: center;
+  padding: 13px;
+  font-size: 16px;
+}
+
 .dc {
   flex: 0 0 154px;
   position: relative;

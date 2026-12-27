@@ -619,6 +619,50 @@ class AppTest:
         card.click()
         self.assertEqual(self.page.evaluate("window.opened"), ["https://www.youtube.com/watch?v=s2"])
 
+    def open_add_page(self):
+        """The Add page of a board that can download, with one song found by any search."""
+        self.page.evaluate("""() => {
+          const real = window.fetch;
+          const video = { id: 'v1', title: 'Found song', artist: 'Someone', duration: 200, cover: '',
+            url: 'https://www.youtube.com/watch?v=v1' };
+          const answers = {
+            status: { free_mb: 9000, tracks: 8, sources: { youtube: { enabled: true, reason: '', search: true } } },
+            suggest: { suggestions: [] }, search: { results: [video] }, jobs: { jobs: [] }, add: {},
+          };
+          window.added = [];
+          window.fetch = async (url, options) => {
+            const name = (String(url).match(/^api\\/(\\w+)/) || [])[1];
+            if (name === 'add') window.added.push(JSON.parse(options.body).url);
+            return answers[name] ? Response.json(answers[name]) : real(url, options);
+          };
+        }""")
+        self.page.evaluate("location.hash = '#add'")
+        self.page.wait_for_selector("#ysq")
+        self.wait_idle()
+
+    def test_a_song_found_on_youtube_is_added(self):
+        self.open_add_page()
+        self.page.fill("#ysq", "found")
+        self.page.press("#ysq", "Enter")
+        self.page.locator(".yr .yadd").click()
+        self.toast_says("Download started: Found song")
+        self.assertTrue(self.page.locator(".yr .yadd").is_disabled())
+        self.assertEqual(self.page.evaluate("window.added"), ["https://www.youtube.com/watch?v=v1"])
+        self.page.locator("#ysx").click()
+        self.assertEqual(self.page.locator(".yr").count(), 0)
+
+    def test_a_link_pasted_in_the_search_field_is_added(self):
+        self.open_add_page()
+        # as a phone shares it: the title first, and no https://
+        self.page.fill("#ysq", "My song youtu.be/abc?si=1")
+        self.page.locator("[data-addlink]").click()
+        self.toast_says("Download started")
+        self.assertEqual(self.page.evaluate("window.added"), ["https://youtu.be/abc?si=1"])
+        self.assertEqual(self.page.input_value("#ysq"), "")
+        # a search that only mentions YouTube stays a search
+        self.page.fill("#ysq", "youtube hits")
+        self.assertEqual(self.page.locator("[data-addlink]").count(), 0)
+
     def test_errors_on_the_page_reach_the_board(self):
         message = self.expected = f"e2e check in {self.ENGINE}"
         self.page.evaluate("m => setTimeout(() => { throw new Error(m) })", message)

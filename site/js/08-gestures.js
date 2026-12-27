@@ -71,7 +71,7 @@ async function clearPageErrors() {
   }
 }
 /* a YouTube video goes into the board's download queue */
-async function queueDownload(button, video) {
+async function queueDownload(button, video, queued = 'Queued') {
   if (!video) return false;
   button.disabled = true;
   try {
@@ -80,7 +80,8 @@ async function queueDownload(button, video) {
       headers: JSON_HEADERS,
       body: JSON.stringify({ source: 'youtube', url: video.url }),
     });
-    button.textContent = 'Queued';
+    button.innerHTML = queued;
+    button.setAttribute('aria-label', 'Queued');
     toast('Download started: ' + video.title);
     return true;
   } catch (er) {
@@ -89,6 +90,8 @@ async function queueDownload(button, video) {
     return false;
   }
 }
+/* the video of a card or a row: a search result on the Add page, a suggestion on the home page */
+const shownVideo = (button, index) => (button.closest('#yres') ? $('#yres').results[+index] : discovery(index));
 const discovery = index => ((discoveries || {}).results || [])[+index];
 function shuffleAll(button) {
   const list = button.hasAttribute('data-all') ? tracks : listedTracks;
@@ -170,10 +173,11 @@ const TAP_ACTIONS = [
   ['[data-playall]', () => playList(listedTracks)],
   ['[data-shufall]', shuffleAll],
   ['.row', b => byId.get(b.dataset.id) && playList(listedTracks, b.dataset.id)],
-  ['[data-dpv]', b => togglePreview(b, discovery(b.dataset.dpv))],
-  ['[data-dyt]', b => watchOnYoutube(discovery(b.dataset.dyt))],
+  ['[data-dpv]', b => togglePreview(b, shownVideo(b, b.dataset.dpv))],
+  ['[data-dyt]', b => watchOnYoutube(shownVideo(b, b.dataset.dyt))],
   ['[data-dadd]', b => queueDownload(b, discovery(b.dataset.dadd))],
-  ['[data-addy]', async b => (await queueDownload(b, $('#yres').results[+b.dataset.addy])) && pollJobs()],
+  ['[data-addy]', async b => (await queueDownload(b, shownVideo(b, b.dataset.addy), icons.check)) && pollJobs()],
+  ['[data-addlink]', () => addLink(youtubeLink($('#ysq').value))],
   ['a[href^="#"]', openLink],
 ];
 document.addEventListener('click', e => {

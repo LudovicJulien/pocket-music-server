@@ -7,7 +7,7 @@ The steps from picking a song to having it in the library:
   <img src="../images/song.png" alt="Six steps. 1, choose: a search result or a pasted link. 2, wait: 5 songs at most, 60 seconds between two. 3, download: yt-dlp takes the audio and the image. 4, identify: artist and title, with Deezer if YouTube has no album. 5, listen: the song is in the library. 6, polish: in the background, ffmpeg makes the thumbnails, then evens the volume." width="880">
 </picture>
 
-- **Add music** from the Add page: search YouTube (with suggestions while you type) or paste a link. Downloads go through a queue, one at a time, with a 60-second pause between two downloads and at most 5 waiting, so YouTube does not flag the board.
+- **Add music** from the Add page: one field takes a YouTube search (with suggestions while you type) or a pasted link. Tap a result's picture to hear its 30-second preview. Downloads go through a queue, one at a time, with a 60-second pause between two downloads and at most 5 waiting, so YouTube does not flag the board.
 - **Clean metadata.** Artist names are taken from YouTube's artist field, then from the channel when the video title names it too, then from "Artist - Title" in the title, then from the channel alone, with record labels filtered out. When YouTube does not know the album, the board asks Deezer for the album and its cover.
 - **Edit a track.** Title, artist and album can be corrected from the track menu, by hand or with a Deezer lookup that also offers the cover.
 - **Artist photos** come from the artist's official YouTube channel (800 px), or from Deezer. A photo uploaded by hand is never replaced.
