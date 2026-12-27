@@ -340,6 +340,53 @@ class AppTest:
         self.page.wait_for_function("() => location.hash === '#albums'", timeout=5000)
         self.wait_idle()
 
+    def open_home_screen_app(self):
+        """The app as opened from the iPhone's home screen, instead of the page of setUp()."""
+        self.context.close()
+        iphone = {k: v for k, v in shared.playwright.devices["iPhone 13"].items() if k != "default_browser_type"}
+        self.context = self.browser.new_context(**iphone)
+        self.page = self.context.new_page()
+        self.page.on("pageerror", lambda e: self.errors.append(f"{e}"))
+        self.page.add_init_script("Object.defineProperty(navigator, 'standalone', { value: true })")
+        self.page.goto(shared.board.url + "#home")
+        self.page.get_by_text(PROFILE, exact=True).click()
+        self.page.wait_for_selector("a.card[href^='#album']")
+        self.wait_idle()
+
+    def at(self, page):
+        self.page.wait_for_function("hash => location.hash.startsWith(hash)", arg=page, timeout=5000)
+        self.wait_idle()
+
+    def test_the_home_screen_app_has_no_page_to_swipe_forward_to(self):
+        self.open_home_screen_app()
+        entries = self.page.evaluate("history.length")
+        self.page.locator("#tabbar [data-r=library]").click()
+        self.at("#library")
+        self.page.locator(".libcats a[href='#albums']").click()
+        self.at("#albums")
+        self.open_album()
+        self.at("#album/")
+        # each back button returns one page, down to the tab
+        for page in ("#albums", "#library"):
+            self.page.locator(".mback").first.click()
+            self.at(page)
+        self.assertEqual(self.page.locator(".mback").count(), 0)
+        self.assertEqual(self.page.evaluate("history.length"), entries)
+        # what the swipe from the right edge does
+        self.page.evaluate("history.forward()")
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.evaluate("location.hash"), "#library")
+
+    def test_the_home_screen_app_goes_back_after_a_reload(self):
+        self.open_home_screen_app()
+        self.open_album()
+        self.at("#album/")
+        self.page.reload()
+        self.page.wait_for_selector("#view .dh")
+        self.wait_idle()
+        self.page.locator(".mback").first.click()
+        self.at("#albums")
+
     def test_playlist_needs_no_password(self):
         self.page.evaluate("location.hash = '#playlists'")
         self.wait_idle()

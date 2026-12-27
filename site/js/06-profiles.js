@@ -189,7 +189,7 @@ function openMeMenu(btn) {
     btn.getBoundingClientRect(),
     id => {
       if (id === 'switch') switchProfile();
-      else if (id === 'recap') location.hash = '#recap';
+      else if (id === 'recap') openPage('#recap');
       else if (id === 'hap') {
         hapticsOn = !hapticsOn;
         store.set('hap', hapticsOn);

@@ -616,8 +616,7 @@ function dropQueue(from, to) {
    a song that does not move (WebKit bug 243258). A Web Audio tone, too low and too faint to hear, keeps that right during a
    pause, for AWAKE_MAX at most. It has to be Web Audio: the lock screen would show a second audio element as playing. */
 if (IS_IOS) bestEffort(() => (navigator.audioSession.type = 'playback'));
-const AWAKE_MAX = 18e5,
-  IS_HOME_SCREEN_APP = IS_IOS && navigator.standalone === true;
+const AWAKE_MAX = 18e5;
 let keepAwakeTone = null,
   toneTimer = 0;
 /* called from a tap the first time, which iOS requires */

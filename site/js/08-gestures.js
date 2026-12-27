@@ -106,11 +106,17 @@ function editHistory(remove) {
   saveListening();
   rerender();
 }
+/* elsewhere than in the home-screen app, the browser follows the link itself */
+function openLink(link, e) {
+  if (!IS_HOME_SCREEN_APP || e.defaultPrevented) return;
+  e.preventDefault();
+  openPage(link.getAttribute('href'));
+}
 const findPlaylist = id => playlists.find(playlist => playlist.id === id);
 /* What a tap does, by the attribute of the element tapped or of one of its parents. The first match wins, so the
    buttons inside a row come before the row itself. */
 const TAP_ACTIONS = [
-  ['[data-back]', b => (historyDepth > 0 ? history.back() : goRoot('#' + b.dataset.back))],
+  ['[data-back]', b => (historyDepth > 0 ? goBack() : goRoot('#' + b.dataset.back))],
   [
     '[data-discr]',
     b => {
@@ -168,6 +174,7 @@ const TAP_ACTIONS = [
   ['[data-dyt]', b => watchOnYoutube(discovery(b.dataset.dyt))],
   ['[data-dadd]', b => queueDownload(b, discovery(b.dataset.dadd))],
   ['[data-addy]', async b => (await queueDownload(b, $('#yres').results[+b.dataset.addy])) && pollJobs()],
+  ['a[href^="#"]', openLink],
 ];
 document.addEventListener('click', e => {
   const on = selector => e.target.closest(selector);
@@ -604,7 +611,7 @@ $('#q2').addEventListener('input', onSearch);
 ['#q', '#q2'].forEach(sel => {
   const el = $(sel);
   el.addEventListener('focus', () => {
-    if (!el.value.trim() && pendingRoot === null && !location.hash.startsWith('#search')) location.hash = '#search';
+    if (!el.value.trim() && pendingRoot === null && !location.hash.startsWith('#search')) openPage('#search');
   });
   el.addEventListener('change', () => addToHistory(el.value));
   el.addEventListener('keydown', e => {

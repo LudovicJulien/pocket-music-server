@@ -210,12 +210,12 @@ async function menuAction(a, track, ctx) {
   }
   if (a === 'artist') {
     setNowPlaying(false);
-    location.hash = '#artist/' + encodeURIComponent(track.artist || 'Unknown artist');
+    openPage('#artist/' + encodeURIComponent(track.artist || 'Unknown artist'));
     return;
   }
   if (a === 'album') {
     setNowPlaying(false);
-    location.hash = '#album/' + encodeURIComponent(albumKey(track));
+    openPage('#album/' + encodeURIComponent(albumKey(track)));
     return;
   }
   if (a === 'unpl')
@@ -410,7 +410,7 @@ async function confirmDeletePlaylist(p) {
     toast('Playlist deleted');
     await loadLibrary();
     if (location.hash === '#playlists') rerender();
-    else location.hash = '#playlists';
+    else openPage('#playlists');
   }
 }
 
@@ -524,7 +524,7 @@ function editPlaylist(playlist, thenAdd) {
     if (thenAdd) {
       toast(`Added to “${r.playlist.name}”`);
       if (/^#playlist/.test(location.hash)) rerender();
-    } else if (!playlist) location.hash = '#playlist/' + encodeURIComponent(r.playlist.id);
+    } else if (!playlist) openPage('#playlist/' + encodeURIComponent(r.playlist.id));
     else {
       toast('Playlist saved');
       rerender();

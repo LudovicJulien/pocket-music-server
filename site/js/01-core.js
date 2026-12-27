@@ -254,6 +254,7 @@ let audio = $('#audio'),
 /* iPhone ignores volume set from script: no crossfade there */
 const IS_IOS =
   /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const IS_HOME_SCREEN_APP = IS_IOS && navigator.standalone === true;
 /* iOS ignores the volume set by a page, yet reads it back as if it had worked: testing is not enough there */
 const CAN_SET_VOLUME =
   !IS_IOS &&

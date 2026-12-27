@@ -476,7 +476,9 @@ function tintHome() {
 }
 /* The system's back swipe follows the browser history. Only pages opened from a page add to it: a tab of the menu
    rewinds to the first entry and replaces it, so there is nothing behind a tab to swipe back to.
-   Each entry keeps its depth, and the generation of its root to spot entries left ahead by a tab change. */
+   Each entry keeps its depth, and the generation of its root to spot entries left ahead by a tab change.
+   The iPhone's home-screen app adds nothing to the history: iOS would swipe forward, from the right edge, to a page
+   already closed, and no page can turn that gesture off. There, navStack alone knows the way back. */
 let historyDepth = 0,
   historyGeneration = Date.now(),
   pendingRoot = null;
@@ -494,13 +496,27 @@ function rootDone() {
   history.replaceState({ d: 0, g: historyGeneration }, '', h);
   route();
 }
+/* in the home-screen app: the address changes in place, and the depth follows navStack */
+function replacePage(h) {
+  history.replaceState({ d: 0, g: historyGeneration }, '', h);
+  route();
+  historyDepth = navStack.length - 1;
+}
+function openPage(h) {
+  if (!IS_HOME_SCREEN_APP) location.hash = h;
+  else if (h !== lastHash) replacePage(h);
+}
+function goBack() {
+  if (IS_HOME_SCREEN_APP) replacePage('#' + navStack[navStack.length - 2]);
+  else history.back();
+}
 function goRoot(h) {
   if (pendingRoot !== null) {
     pendingRoot = h;
     return;
   }
   pendingRoot = h;
-  if (historyDepth > 0) {
+  if (historyDepth > 0 && !IS_HOME_SCREEN_APP) {
     history.go(-historyDepth);
     setTimeout(rootDone, 600);
   } else rootDone();
@@ -508,7 +524,7 @@ function goRoot(h) {
 /* typing a search changes the page in place instead of adding one entry per letter */
 function goSearch(h) {
   if (pendingRoot !== null) pendingRoot = h;
-  else if (!location.hash.startsWith('#search')) location.hash = h;
+  else if (!location.hash.startsWith('#search')) openPage(h);
   else if (location.hash !== h) {
     history.replaceState(history.state, '', h);
     if (navStack.length) navStack[navStack.length - 1] = h.slice(1);
