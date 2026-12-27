@@ -118,14 +118,15 @@ class Front(BaseHTTPRequestHandler):
         req = urllib.request.Request(
             f"http://127.0.0.1:{API_PORT}{self.path}", data=body, method=self.command, headers=headers
         )
+        kind = "application/json"
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
-                code, data = r.status, r.read()
+                code, data, kind = r.status, r.read(), r.headers["Content-Type"]
         except urllib.error.HTTPError as e:
             code, data = e.code, e.read()
         except OSError as e:
             code, data = 502, json.dumps({"error": f"The Python server is not responding: {e}"}).encode()
-        self.reply(code, data, "application/json")
+        self.reply(code, data, kind)
 
     do_POST = do_DELETE = proxy
 

@@ -164,7 +164,8 @@ const TAP_ACTIONS = [
   ['[data-playall]', () => playList(listedTracks)],
   ['[data-shufall]', shuffleAll],
   ['.row', b => byId.get(b.dataset.id) && playList(listedTracks, b.dataset.id)],
-  ['[data-dpv]', b => discovery(b.dataset.dpv) && window.open(discovery(b.dataset.dpv).url, '_blank', 'noopener')],
+  ['[data-dpv]', b => togglePreview(b, discovery(b.dataset.dpv))],
+  ['[data-dyt]', b => watchOnYoutube(discovery(b.dataset.dyt))],
   ['[data-dadd]', b => queueDownload(b, discovery(b.dataset.dadd))],
   ['[data-addy]', async b => (await queueDownload(b, $('#yres').results[+b.dataset.addy])) && pollJobs()],
 ];

@@ -119,8 +119,8 @@ def song_core(video_title: str | None) -> str:
 
 
 def deezer_track(artist: str, title: str, duration: int = 0, also: Iterable[str] = ()) -> JsonObject | None:
-    """The Deezer track whose artist and title both match, as {title, artist, artist_id, album, cover_url}, or None.
-    also: other accepted artist names (guests, artists listed in the video title)."""
+    """The Deezer track whose artist and title both match, as {title, artist, artist_id, album, cover_url,
+    preview_url}, or None. also: other accepted artist names (guests, artists listed in the video title)."""
     core = title_core(title)
     if not core or not artist:
         return None
@@ -153,6 +153,7 @@ def deezer_track(artist: str, title: str, duration: int = 0, also: Iterable[str]
         "artist_id": int(hit["artist"].get("id") or 0),
         "album": album["title"],
         "cover_url": "" if "/images/cover//" in cover else cover,
+        "preview_url": hit.get("preview") or "",
     }
 
 

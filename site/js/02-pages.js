@@ -263,7 +263,7 @@ const trackCard = (track, ctx, sub) =>
   `<button type="button" class="card trk" data-playid="${escapeHtml(track.id)}" data-ctx="${ctx}" aria-label="Play ${escapeHtml(track.title)}">${coverHtml(track, '', 'card')}<div class="n">${escapeHtml(track.title)}</div><div class="s">${sub != null ? sub : escapeHtml(track.artist)}</div></button>`;
 
 const discoveryCard = (track, i) =>
-  `<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-label="Watch ${escapeHtml(track.title)} on YouTube">${coverHtml(track)}<span class="dpl">${icons.play}</span></button><div class="n">${escapeHtml(track.title)}</div><div class="s">${escapeHtml(track.artist)}</div><div class="s why">${escapeHtml(track.why || '')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${track.inlib ? 'disabled' : ''}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div>`;
+  `<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-pressed="false" aria-label="Preview ${escapeHtml(track.title)}">${coverHtml(track)}<span class="dpl">${icons.play}</span></button><div class="n">${escapeHtml(track.title)}</div><div class="s">${escapeHtml(track.artist)}</div><div class="s why">${escapeHtml(track.why || '')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${track.inlib ? 'disabled' : ''}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div>`;
 let discoveries = null,
   discoveryTimer = 0;
 /* the board answers with what it has and may still be searching: ask again until it is done */
@@ -306,7 +306,8 @@ function drawDiscoveries(d) {
   if (el._sig !== sig) {
     el._sig = sig;
     discoveries = d;
-    el.innerHTML = `<div class="hhead"><h2 class="sec">For you</h2><button type="button" class="lk" data-discr></button></div>${J.length ? `<p class="sub" style="margin:-6px 0 12px">Based on ${A.slice(0, 5).map(escapeHtml).join(', ')}${(d.taste.new || []).length ? ', with a few similar artists to discover' : ''}. Tap “Add” to download a song to your library.</p><div class="shelf">${J.map(discoveryCard).join('')}</div>` : ''}`;
+    stopPreview();
+    el.innerHTML = `<div class="hhead"><h2 class="sec">For you</h2><button type="button" class="lk" data-discr></button></div>${J.length ? `<p class="sub" style="margin:-6px 0 12px">Based on ${A.slice(0, 5).map(escapeHtml).join(', ')}${(d.taste.new || []).length ? ', with a few similar artists to discover' : ''}. Tap a cover to hear 30 seconds, or “Add” to download the song to your library.</p><div class="shelf">${J.map(discoveryCard).join('')}</div>` : ''}`;
     bindTilt(el);
   }
   const b = $('[data-discr]', el);
@@ -469,8 +470,7 @@ const PAGES = {
   },
 };
 
-let jobTimer = null,
-  youtubePreview = null;
+let jobTimer = null;
 function addView() {
   return `<h1 class="vt">Add music</h1><p class="sub" id="free">&nbsp;</p>
  <div class="panel"><h3>Search YouTube</h3><div id="srcbox"></div></div>

@@ -337,10 +337,7 @@ function describeVisit(target) {
 }
 function stopPageWork() {
   clearTimeout(jobTimer);
-  if (youtubePreview) {
-    youtubePreview.pause();
-    youtubePreview = null;
-  }
+  stopPreview();
 }
 function route() {
   stopPageWork();

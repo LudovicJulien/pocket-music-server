@@ -109,6 +109,7 @@ function listenTo(a) {
   });
   a.addEventListener('play', () => {
     if (a === audio) {
+      yieldToSong();
       if (keepAwakeTone) keepAwake();
       showTrack();
     }

@@ -37,6 +37,7 @@ server/beaglemusic/
     ytworker.py   the worker process itself (imports nothing from the package)
     search.py     YouTube search and search suggestions
     discover.py   "For you" suggestions
+    preview.py    30-second clips of the suggestions, from Deezer
     metadata.py   artist and title cleanup, Deezer lookups
   system/         the board and background jobs
     media.py      square covers, thumbnails and loudness normalisation with ffmpeg

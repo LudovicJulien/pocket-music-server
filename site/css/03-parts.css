@@ -1204,6 +1204,26 @@ body.is-playing #ncv .cv {
   backdrop-filter: blur(8px);
   color: #fff;
 }
+/* the ring around the button: how much of the clip has played (--p, 0 to 1), or a turning arc while it loads */
+.dcv.playing .dpl::after,
+.dcv.loading .dpl::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(#fff calc(var(--p, 0) * 1turn), rgba(255, 255, 255, 0.25) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+.dcv.loading .dpl::after {
+  background: conic-gradient(#fff 0.25turn, rgba(255, 255, 255, 0.25) 0);
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
 .dc .why {
   font-size: 12px;
   margin-bottom: 6px;

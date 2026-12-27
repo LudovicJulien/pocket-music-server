@@ -4,6 +4,8 @@ on an iPhone-sized touch screen.
 Run with  sh scripts/e2e.sh  (in the Playwright Docker image, which has both browsers and what they need).
 """
 
+import base64
+import io
 import json
 import os
 import shutil
@@ -16,6 +18,7 @@ import time
 import types
 import unittest
 import urllib.request
+import wave
 import zlib
 
 from playwright.sync_api import sync_playwright
@@ -44,6 +47,18 @@ def png(rgb, size=64):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
 
 
+def silence(seconds):
+    """A silent WAV file."""
+    rate = 8000
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(bytes(2 * rate * seconds))
+    return out.getvalue()
+
+
 def seed(www):
     """Two albums of three songs and two singles, with covers."""
     for sub in ("music", "covers", "thumbs"):
@@ -54,7 +69,7 @@ def seed(www):
     for i, (album, artist, color, title) in enumerate(songs):
         tid = f"yt-e2e{i:07d}"
         with open(os.path.join(www, "music", tid + ".m4a"), "wb") as f:
-            f.write(b"\0" * 64)
+            f.write(silence(30))
         for path in (f"covers/{tid}.png", f"thumbs/{tid}.png", f"thumbs/{tid}@400.png", f"thumbs/{tid}@800.png"):
             with open(os.path.join(www, path), "wb") as f:
                 f.write(png(bytes.fromhex(color[1:])))
@@ -460,6 +475,102 @@ class AppTest:
         self.page.wait_for_function("() => localStorage.getItem('bm_lib') === null")
         self.page.reload()
         self.page.wait_for_selector("a.card[href^='#album']")
+
+    def open_suggestions(self, clip_seconds):
+        """The home page with two suggestions: Deezer has a clip of the first one only."""
+        songs = [
+            {
+                "id": f"s{n}",
+                "title": f"Suggestion {n}",
+                "artist": "Someone",
+                "duration": 200,
+                "cover": "",
+                "url": f"https://www.youtube.com/watch?v=s{n}",
+            }
+            for n in (1, 2)
+        ]
+        clip = base64.b64encode(silence(clip_seconds)).decode()
+        self.page.evaluate(
+            """([songs, clip]) => {
+          const real = window.fetch, bytes = Uint8Array.from(atob(clip), c => c.charCodeAt(0));
+          window.opened = [];
+          window.open = url => { window.opened.push(url); };
+          window.fetch = async (url, options) => {
+            if (String(url).startsWith('api/discover'))
+              return Response.json({ results: songs, taste: { artists: ['Someone'] } });
+            if (!String(url).startsWith('api/preview')) return real(url, options);
+            return String(url).includes('Suggestion+1')
+              ? new Response(bytes, { headers: { 'Content-Type': 'audio/wav' } })
+              : new Response('{}', { status: 404 });
+          };
+        }""",
+            [songs, clip],
+        )
+        self.page.evaluate("location.hash = '#home'")
+        self.page.wait_for_selector(".dcv")
+        self.wait_idle()
+
+    def song_is_playing(self, playing):
+        self.page.wait_for_function(
+            "playing => document.querySelector('#audio').paused !== playing", arg=playing, timeout=8000
+        )
+
+    def play_a_song(self):
+        self.open_album()
+        self.page.locator("#view .row").first.click()
+        self.song_is_playing(True)
+
+    def test_a_preview_pauses_the_song_then_gives_it_back(self):
+        self.play_a_song()
+        self.open_suggestions(clip_seconds=2)
+        self.page.locator(".dcv").first.click()
+        self.page.wait_for_selector(".dcv.playing")
+        self.song_is_playing(False)
+        self.page.wait_for_function("() => +document.querySelector('.dcv').style.getPropertyValue('--p') > 0")
+        # the clip ends by itself
+        self.page.wait_for_selector(".dcv.playing", state="detached")
+        self.song_is_playing(True)
+        self.assertEqual(self.page.evaluate("window.opened"), [])
+
+    def test_a_preview_stops_on_a_second_tap_or_a_page_change(self):
+        self.open_suggestions(clip_seconds=30)
+        card = self.page.locator(".dcv").first
+        card.click()
+        self.page.wait_for_selector(".dcv.playing")
+        card.click()
+        self.page.wait_for_selector(".dcv.playing", state="detached")
+        # no song was playing before: none starts
+        self.song_is_playing(False)
+        self.play_a_song()
+        self.page.evaluate("location.hash = '#home'")
+        self.page.wait_for_selector(".dcv")
+        self.wait_idle()
+        card.click()
+        self.page.wait_for_selector(".dcv.playing")
+        self.song_is_playing(False)
+        self.page.evaluate("location.hash = '#albums'")
+        self.song_is_playing(True)
+
+    def test_a_song_started_during_a_preview_replaces_it(self):
+        self.play_a_song()
+        self.open_suggestions(clip_seconds=30)
+        self.page.locator(".dcv").first.click()
+        self.page.wait_for_selector(".dcv.playing")
+        self.song_is_playing(False)
+        self.page.evaluate("document.querySelector('#play').click()")
+        self.page.wait_for_selector(".dcv.playing", state="detached")
+        self.song_is_playing(True)
+
+    def test_a_suggestion_without_a_preview_leads_to_youtube(self):
+        self.play_a_song()
+        self.open_suggestions(clip_seconds=2)
+        card = self.page.locator(".dcv").nth(1)
+        card.click()
+        self.toast_says("No preview for this song")
+        self.assertEqual(self.page.evaluate("window.opened"), [])
+        self.song_is_playing(True)
+        card.click()
+        self.assertEqual(self.page.evaluate("window.opened"), ["https://www.youtube.com/watch?v=s2"])
 
     def test_errors_on_the_page_reach_the_board(self):
         message = self.expected = f"e2e check in {self.ENGINE}"

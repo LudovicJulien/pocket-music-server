@@ -5,6 +5,7 @@ import json
 import time
 import urllib.parse
 from collections.abc import Callable
+from dataclasses import dataclass
 from email.message import Message
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
@@ -12,15 +13,24 @@ from http.server import BaseHTTPRequestHandler
 from .core import storage
 from .core.config import CFG
 from .core.errors import NoSpace, NotFound, QueueFull
-from .core.net import IMAGE_MAX_BYTES
+from .core.net import FETCH_ERRORS, IMAGE_MAX_BYTES
 from .core.types import JsonObject
 from .core.units import MB
 from .music import artists, library, playlists, profiles, tracks, trash
 from .system import health, pageerrors
-from .youtube import discover, downloads, metadata, search, ytdlp
+from .youtube import discover, downloads, metadata, preview, search, ytdlp
 
-# An answer: its JSON, or (status code, JSON) when the code is not 200
-Answer = JsonObject | tuple[int, JsonObject]
+
+@dataclass(frozen=True)
+class Media:
+    """An answer that is a file rather than JSON."""
+
+    content_type: str
+    content: bytes
+
+
+# An answer: its JSON or file, or (status code, JSON) when the code is not 200
+Answer = JsonObject | Media | tuple[int, JsonObject]
 Route = Callable[["Request"], Answer]
 
 ROUTES: dict[tuple[str, str], Route] = {}
@@ -33,6 +43,7 @@ JSON_MAX_BYTES = 4096
 DISCARD_MAX_BYTES = 4 * MB
 READ_CHUNK = 64 * 1024
 NAME_MAX = 120
+TITLE_MAX = 200
 SUGGEST_TERM_MIN, SUGGEST_TERM_MAX = 2, 80
 
 
@@ -204,13 +215,28 @@ def get_discover(req: Request) -> Answer:
     return d
 
 
+@route("GET", "/api/preview")
+def get_preview(req: Request) -> Answer:
+    title = req.arg("title").strip()[:TITLE_MAX]
+    if not title:
+        raise ValueError("The title is missing.")
+    channel, duration = req.arg("channel").strip()[:NAME_MAX], int(req.arg("duration", "0"))
+    try:
+        clip = preview.fetch(title, channel, duration)
+    except FETCH_ERRORS as e:
+        raise HttpError(502, f"Could not get the preview: {e}") from e
+    if clip is None:
+        raise NotFound("Deezer has no preview of this song.")
+    return Media("audio/mpeg", clip)
+
+
 @route("GET", "/api/lookup")
 def get_lookup(req: Request) -> Answer:
     track = library.find_track(req.arg("id"))
     if track is None:
         raise NotFound("Song not found.")
     artist = req.arg("artist", track.get("artist", "")).strip()[:NAME_MAX]
-    title = req.arg("title", track.get("title", "")).strip()[:200]
+    title = req.arg("title", track.get("title", "")).strip()[:TITLE_MAX]
     dash = metadata.split_dash(title)
     lead = metadata.split_artists(dash[0], keep_labels=False) if dash else []
     if lead and not metadata.split_artists(artist, keep_labels=False):
@@ -367,9 +393,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_json(self, code: int, obj: JsonObject) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_body(code, "application/json; charset=utf-8", body)
+
+    def send_body(self, code: int, content_type: str, body: bytes) -> None:
         try:
             self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
@@ -387,6 +416,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             check_origin(self.headers)
             answer = fn(Request(self, url))
+            if isinstance(answer, Media):
+                self.send_body(200, answer.content_type, answer.content)
+                return
             code, body = answer if isinstance(answer, tuple) else (200, answer)
         except Exception as e:  # noqa: BLE001 (any error becomes an answer: the phone must always hear back)
             code, body = error_answer(e, f"{method} {url.path}")

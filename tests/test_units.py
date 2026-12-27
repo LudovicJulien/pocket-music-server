@@ -18,10 +18,10 @@ sys.path[:0] = [os.path.join(ROOT, "server"), os.path.join(ROOT, "scripts")]
 
 from beaglemusic import __main__ as main_module  # noqa: E402
 from beaglemusic import api  # noqa: E402
-from beaglemusic.core import config, storage  # noqa: E402
+from beaglemusic.core import config, net, storage  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
 from beaglemusic.system import backups, health, media, offsite  # noqa: E402
-from beaglemusic.youtube import discover, downloads, metadata, search, ytdlp, ytworker  # noqa: E402
+from beaglemusic.youtube import discover, downloads, metadata, preview, search, ytdlp, ytworker  # noqa: E402
 
 import bundle  # noqa: E402
 import csp  # noqa: E402
@@ -141,6 +141,31 @@ class MetadataTest(unittest.TestCase):
     def test_song_core_matches_reuploads(self):
         self.assertEqual(metadata.song_core("Prospa - Dreams (Official Audio)"), metadata.song_core("Dreams [HD]"))
         self.assertEqual(metadata.title_core("Dreams (Remix) feat. X!"), "dreams")
+
+
+class PreviewTest(unittest.TestCase):
+    CLIP_URL = "https://cdnt-preview.dzcdn.net/clip.mp3"
+
+    def deezer(self, **changes):
+        hit = {
+            "title": "Dreams",
+            "artist": {"id": 1, "name": "Prospa"},
+            "album": {"title": "Dreams"},
+            "duration": 200,
+            "preview": self.CLIP_URL,
+        }
+        return mock.patch.object(metadata, "http_json", return_value={"data": [hit | changes]})
+
+    def test_the_clip_of_the_song_in_a_video_title(self):
+        with self.deezer(), mock.patch.object(net, "http_get", return_value=b"mp3") as get:
+            self.assertEqual(preview.fetch("Prospa - Dreams [Official Video]", "Some Label", 200), b"mp3")
+        self.assertEqual(get.call_args.args, (self.CLIP_URL,))
+
+    def test_no_clip_for_another_song_or_one_without_a_clip(self):
+        for changes in ({"title": "Another"}, {"preview": ""}):
+            with self.deezer(**changes), mock.patch.object(net, "http_get") as get:
+                self.assertIsNone(preview.fetch("Prospa - Dreams", "Prospa", 200))
+            get.assert_not_called()
 
 
 class SearchTest(unittest.TestCase):
@@ -362,6 +387,22 @@ class ResponseTest(unittest.TestCase):
             h.wfile.write.side_effect = error
             h.send_json(200, {"ok": True})
             self.assertTrue(h.close_connection)
+
+    def answer_to_preview(self, **fetch):
+        """(status code, content type, body) of /api/preview, preview.fetch being replaced."""
+        h = api.Handler.__new__(api.Handler)
+        h.path, h.headers = "/api/preview?title=Dreams&duration=200", Message()
+        h.headers["Host"] = "localhost"
+        with mock.patch.object(preview, "fetch", **fetch), mock.patch.object(h, "send_body") as send:
+            h.dispatch("GET")
+        return send.call_args.args
+
+    def test_a_preview_is_sent_as_audio(self):
+        self.assertEqual(self.answer_to_preview(return_value=b"mp3"), (200, "audio/mpeg", b"mp3"))
+
+    def test_a_missing_preview_differs_from_a_failed_one(self):
+        self.assertEqual(self.answer_to_preview(return_value=None)[0], 404)
+        self.assertEqual(self.answer_to_preview(side_effect=OSError("down"))[0], 502)
 
 
 class LoudnessTest(unittest.TestCase):
