@@ -84,6 +84,47 @@
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
+    <div id="intro" aria-hidden="true">
+      <div class="in-back"></div>
+      <div class="in-glow"></div>
+      <div class="in-tile"></div>
+      <div class="in-disc">
+        <i class="in-edge"></i><i class="in-edge"></i>
+        <svg class="in-spin" viewBox="-140 -140 280 280">
+          <circle r="140" fill="#0c0c0e" />
+          <g fill="none" stroke="#fff" stroke-opacity="0.13">
+            <circle r="58" />
+            <circle r="68" />
+            <circle r="78" />
+            <circle r="88" />
+            <circle r="98" />
+            <circle r="108" />
+            <circle r="118" />
+            <circle r="128" />
+          </g>
+          <path
+            fill="none"
+            stroke="#fff"
+            stroke-opacity="0.3"
+            stroke-width="1.5"
+            d="M124.1 21.9A126 126 0 0 1 84.3 93.6M-100.5 58.0A116 116 0 0 1 -105.1 -49.0M-9.1 -103.6A104 104 0 0 1 52.0 -90.1M47.0 81.4A94 94 0 0 1 -32.1 88.3M-80.8 -14.2A82 82 0 0 1 -52.7 -62.8M53.6 -45.0A70 70 0 0 1 70.0 -0.0"
+          />
+        </svg>
+        <i class="in-shine"></i>
+        <svg class="in-spin in-label" viewBox="-140 -140 280 280">
+          <defs><path id="in-arc" d="M-33 0A33 33 0 0 1 33 0" /></defs>
+          <circle r="52" fill="var(--accent)" />
+          <circle r="8.7" fill="#f5f5f7" />
+          <g class="mark" fill="currentColor">
+            <circle r="8.7" fill="#000" />
+            <text font-size="11" font-weight="700" letter-spacing="0.6" text-anchor="middle">
+              <textPath href="#in-arc" startOffset="50%">BeagleMusic</textPath>
+            </text>
+            <path d="M-20 25H20V27H-20zM-13 32H13V34H-13z" fill-opacity="0.6" />
+          </g>
+        </svg>
+      </div>
+    </div>
     <div class="app">
       <i id="pgbg" aria-hidden="true"></i>
       <aside class="sidebar">

@@ -1,0 +1,134 @@
+/* The opening of the app. It starts as the launch image of the iPhone (site/splash: a 104px tile holding an 80px record),
+   so that one turns into the other: the record leaves its tile, flips as it grows, then spins until the app is ready.
+   Only transforms and opacity move, so it stays smooth while the app loads. See 09-intro.js for the end. */
+#intro {
+  position: fixed;
+  inset: 0 0 calc(0px - var(--gap));
+  z-index: 1000;
+  display: grid;
+  /* the glow is wider than a phone: it must not widen the grid, or nothing would be centred */
+  grid-template: 100% / 100%;
+  place-items: center;
+  overflow: hidden;
+  perspective: 900px;
+  /* should the script fail, the page still shows */
+  animation: intro-gone 0s 12s forwards;
+}
+#intro > *,
+.in-disc > * {
+  grid-area: 1 / 1;
+}
+#intro.out {
+  pointer-events: none;
+}
+.in-back {
+  place-self: stretch;
+  background: #000;
+}
+.in-glow {
+  width: 640px;
+  height: 640px;
+  background: radial-gradient(closest-side, var(--accent), transparent);
+  opacity: 0;
+  animation: intro-glow 0.9s 0.25s ease-out forwards;
+}
+.in-tile {
+  width: 104px;
+  height: 104px;
+  border-radius: 24px;
+  background: linear-gradient(#fff, #dedee4);
+  animation: intro-tile 0.45s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.in-disc {
+  display: grid;
+  place-items: center;
+  width: 280px;
+  height: 280px;
+  transform-style: preserve-3d;
+  animation: intro-flip 1s cubic-bezier(0.3, 0.1, 0.15, 1) both;
+}
+.in-disc > * {
+  width: 280px;
+  height: 280px;
+  border-radius: 50%;
+}
+/* the thickness of the record */
+.in-edge {
+  background: #2c2c30;
+  transform: translateZ(-2px);
+}
+.in-edge + .in-edge {
+  background: #0a0a0b;
+  transform: translateZ(-4px);
+}
+.in-disc > .in-spin {
+  animation: intro-spin 1.5s linear infinite;
+}
+/* the light stays in place while the record turns under it */
+.in-shine {
+  transform: translateZ(0.5px);
+  background: conic-gradient(
+    from -45deg,
+    rgb(255 255 255 / 0.26),
+    transparent 34deg 146deg,
+    rgb(255 255 255 / 0.26) 180deg,
+    transparent 214deg 326deg,
+    rgb(255 255 255 / 0.26)
+  );
+}
+.in-label {
+  --z: 1px;
+  color: var(--on-accent);
+}
+.in-label .mark {
+  opacity: 0;
+  animation: intro-show 0.3s 0.3s forwards;
+}
+@keyframes intro-flip {
+  from {
+    transform: scale(0.2857) rotateX(0deg);
+  }
+  to {
+    transform: scale(1) rotateX(-304deg);
+  }
+}
+@keyframes intro-spin {
+  from {
+    transform: translateZ(var(--z, 0px)) rotate(0deg);
+  }
+  to {
+    transform: translateZ(var(--z, 0px)) rotate(360deg);
+  }
+}
+@keyframes intro-tile {
+  to {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes intro-glow {
+  to {
+    opacity: 0.34;
+  }
+}
+@keyframes intro-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes intro-gone {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .in-disc {
+    animation: none;
+    transform: scale(0.2857);
+  }
+  .in-tile,
+  .in-glow,
+  .in-disc > .in-spin {
+    animation: none;
+  }
+}

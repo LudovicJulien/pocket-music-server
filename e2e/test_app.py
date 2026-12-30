@@ -245,6 +245,33 @@ class AppTest:
         self.page.wait_for_selector("#view .dh")
         self.wait_idle()
 
+    def test_the_opening_starts_as_the_launch_image_and_leaves(self):
+        # reopened with a known profile, as from the home screen
+        self.page.goto("about:blank")
+        self.page.goto(shared.board.url + "#home", wait_until="commit")
+        self.page.wait_for_selector(".in-disc", state="attached")
+        boxes = self.page.evaluate(
+            """() => {
+            for (const a of document.querySelector('#intro').getAnimations({ subtree: true })) {
+                a.pause();
+                a.currentTime = 0;
+            }
+            return ['.in-tile', '.in-disc'].map(s => {
+                const b = document.querySelector(s).getBoundingClientRect();
+                return [b.width, b.x + b.width / 2, b.y + b.height / 2].map(Math.round);
+            });
+        }"""
+        )
+        # site/splash: a 104px tile and an 80px record, in the middle of the screen
+        self.assertEqual(boxes, [[104, 195, 422], [80, 195, 422]])
+        self.page.evaluate("document.querySelector('#intro').getAnimations({ subtree: true }).forEach(a => a.play())")
+        self.page.wait_for_selector("#intro", state="detached", timeout=8000)
+        self.page.locator("#view a.card").first.wait_for()
+        # the app reloads itself to change profile: that is not entering it
+        self.page.reload()
+        self.page.wait_for_selector("#view a.card")
+        self.assertEqual(self.page.locator("#intro").count(), 0)
+
     def test_every_page_opens(self):
         for h in ("#home", "#library", "#albums", "#artists", "#songs", "#playlists", "#favs", "#add", "#search"):
             self.page.evaluate("h => { location.hash = h }", h)

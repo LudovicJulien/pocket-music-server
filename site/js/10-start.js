@@ -387,6 +387,7 @@ $('#view').innerHTML = skeleton();
     restorePosition();
     route();
     showTrack();
+    leaveIntro();
     sp = syncProfile();
   }
   const [changed, ok] = await Promise.all([loadLibrary(), loadProfiles()]);
@@ -395,6 +396,7 @@ $('#view').innerHTML = skeleton();
     const fresh = m && profiles.find(x => x.id === m.id);
     m = fresh || null;
     if (!m) {
+      leaveIntro();
       const p = await chooseProfile();
       if (p && p.created) markMigrate(p.id);
       m = p;
@@ -432,6 +434,7 @@ $('#view').innerHTML = skeleton();
     restorePosition();
     route();
     showTrack();
+    leaveIntro();
     if (first === null) sp.then(applySync);
     else if (first.main) {
       showTrack();
