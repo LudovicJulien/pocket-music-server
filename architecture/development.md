@@ -44,6 +44,7 @@ server/beaglemusic/
     health.py     the board status panel
     pageerrors.py the JavaScript errors the phones report
     backups.py    daily backups and recovery
+    offsite.py    the copy of everything to another drive (backup_to)
 site/           the web app
   index.html    the HTML
   css/          the styles, joined into app.css in the order of their names

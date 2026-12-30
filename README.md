@@ -11,7 +11,7 @@
 
 </div>
 
-Pocket Music Server turns a Raspberry Pi, a mini PC, an old laptop or a small board into a music server for your home. Search for a song from your phone: the server downloads it from YouTube, finds its album and cover, and adds it to a library you share with your household. On the phone, the app is called BeagleMusic.
+Pocket Music Server turns a Raspberry Pi, a mini PC, an old laptop or a small board into a music server for your home. The library lives on your own hardware, and you listen from your phone, even without a connection. The server is written in Python with no web framework and the app in plain JavaScript. A board with one core and 512 MB of RAM is enough to run the server. Songs are added from YouTube with [yt-dlp](https://github.com/yt-dlp/yt-dlp), for content you have the right to download ([see below](#content-and-rights)). On the phone, the app is called BeagleMusic.
 
 ## What you get
 
@@ -115,6 +115,12 @@ Your music, profiles and settings stay in place. Phones get the new version the 
 - [Security](architecture/security.md)
 - [Development](architecture/development.md): run it on your computer, code layout and tests
 
+## Content and rights
+
+This is a personal, educational project. It is not affiliated with or endorsed by YouTube, Google or Deezer, and their names belong to their owners. The repository contains no music.
+
+You are responsible for what you download. Only download content that you own, that is in the public domain, or that its rights holder and your local law allow you to copy. YouTube's [terms of service](https://www.youtube.com/t/terms) restrict downloading, and Deezer's terms apply to the album details and covers.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The code is under the MIT license, which does not cover the content you download with it. See [LICENSE](LICENSE).
