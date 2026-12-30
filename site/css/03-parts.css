@@ -39,22 +39,22 @@
 }
 .menu button:focus-visible {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   outline: 0;
 }
 @media (hover: hover) {
   .menu button:hover {
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     outline: 0;
   }
 }
 .menu button:focus-visible svg {
-  color: #fff;
+  color: var(--on-accent);
 }
 @media (hover: hover) {
   .menu button:hover svg {
-    color: #fff;
+    color: var(--on-accent);
   }
 }
 .menu .sep {
@@ -738,9 +738,7 @@ body.who-open {
   initial-value: rgb(70 70 84);
 }
 :root {
-  transition:
-    --accent 0.9s ease,
-    --amb 0.9s ease;
+  transition: --amb 0.9s ease;
 }
 .app {
   position: relative;

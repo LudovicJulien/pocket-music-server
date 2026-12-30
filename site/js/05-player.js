@@ -468,30 +468,13 @@ function hslOf([r, g, b]) {
   return [h, sat, l];
 }
 const hueOfHex = c => hslOf(rgbOf(c))[0];
+/* the glow behind the pages takes the colour of the cover that plays */
 function applyTheme(col) {
   const root = document.documentElement;
   lastTint = col || lastTint;
   document.body.classList.toggle('theme-off', !themeOn);
-  if (!themeOn || !lastTint) {
-    root.style.removeProperty('--accent');
-    root.style.removeProperty('--accent-hi');
-    root.style.removeProperty('--amb');
-    return;
-  }
-  const rgb = rgbOf(lastTint),
-    [h, sat] = hslOf(rgb);
-  root.style.setProperty('--amb', `rgb(${rgb[0]} ${rgb[1]} ${rgb[2]})`);
-  /* grey and red covers get the red of the app, the most vivid one */
-  if (sat < 0.2 || h >= 345 || h <= 12) {
-    root.style.removeProperty('--accent');
-    root.style.removeProperty('--accent-hi');
-  } else {
-    root.style.setProperty('--accent-hi', 'color-mix(in srgb,var(--accent) 78%,#fff)');
-    root.style.setProperty(
-      '--accent',
-      `hsl(${h} ${Math.round(Math.min(90, Math.max(68, sat * 100 + 25)))}% ${h >= 45 && h <= 200 ? 42 : 57}%)`,
-    );
-  }
+  if (themeOn && lastTint) root.style.setProperty('--amb', `rgb(${rgbOf(lastTint).join(' ')})`);
+  else root.style.removeProperty('--amb');
 }
 
 function swapNowPlaying() {

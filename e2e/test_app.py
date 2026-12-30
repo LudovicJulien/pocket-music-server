@@ -676,6 +676,18 @@ class AppTest:
         self.wait_idle()
         return made
 
+    def test_the_buttons_keep_the_colour_of_the_profile(self):
+        self.play_a_song()
+        # the cover that plays colours the background
+        self.page.wait_for_function("() => document.documentElement.style.getPropertyValue('--amb')")
+        self.page.evaluate("location.hash = '#library'")
+        self.page.wait_for_selector(".libcats svg")
+        icon = "getComputedStyle(document.querySelector('.libcats svg')).color"
+        self.assertEqual(self.page.evaluate(icon), "rgb(255, 45, 85)")
+        self.open_as_new_profile("Blue")
+        button = "getComputedStyle(document.querySelector('#others .dadd')).backgroundColor"
+        self.assertEqual(self.page.evaluate(button), "rgb(10, 132, 255)")
+
     def test_a_new_profile_picks_from_the_songs_of_the_others(self):
         self.open_as_new_profile("Second")
         self.assertIn("Your library is empty", self.page.locator("#view").inner_text())

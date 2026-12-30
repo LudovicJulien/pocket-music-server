@@ -182,7 +182,7 @@ function openMeMenu(btn) {
     profile ? profile.name : 'Profile',
     [
       { id: 'recap', label: 'My recap' },
-      { id: 'theme', label: 'Colours from cover art', on: themeOn },
+      { id: 'theme', label: 'Background from cover art', on: themeOn },
       { id: 'hap', label: 'Haptic feedback', on: hapticsOn },
       { id: 'switch', label: 'Switch profile' },
     ],
@@ -199,7 +199,7 @@ function openMeMenu(btn) {
         themeOn = !themeOn;
         store.set('theme', themeOn);
         applyTheme(null);
-        toast(themeOn ? 'Colours from cover art on' : 'Colours from cover art off');
+        toast(themeOn ? 'Background from cover art on' : 'Background from cover art off');
       }
     },
   );

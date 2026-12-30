@@ -121,6 +121,14 @@ const luminance = c => {
   return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 };
 const profileColors = c => `--pc:${c};--pt:${luminance(c) > 0.68 ? '#1c1c1e' : '#fff'}`;
+/* The buttons, icons and links of the app take the profile's colour. Text on it turns dark on the light ones. */
+const LIGHT_ACCENT = 0.55;
+function applyAccent(color) {
+  const root = document.documentElement.style;
+  root.setProperty('--accent', color);
+  root.setProperty('--accent-hi', 'color-mix(in srgb,var(--accent) 78%,#fff)');
+  root.setProperty('--on-accent', luminance(color) > LIGHT_ACCENT ? '#1c1c1e' : '#fff');
+}
 const initialOf = n => Array.from(String(n || '?').trim())[0]?.toUpperCase() || '?';
 function loadLocalListening() {
   const c = store.get('pd:' + profile.id, null);
@@ -229,6 +237,7 @@ async function loadProfiles() {
 }
 function renderMe() {
   if (!profile) return;
+  applyAccent(profile.color);
   ['#me-av', '#me2-av'].forEach(s => {
     const e = $(s);
     e.style.cssText = profileColors(profile.color);
