@@ -377,25 +377,42 @@ async function bringBack(path, request, fav) {
     toast(e.message);
   }
 }
+async function restoreProfile(id) {
+  try {
+    const { profile: restored } = await api('profiles', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ action: 'restore', id }),
+    });
+    toast(`${restored.name}’s profile is back. Tap to switch`, switchProfile);
+    await Promise.all([loadProfiles(), loadLibrary()]);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+const trashRow = (title, about, daysLeft, restore) =>
+  `<div class="sr tr"><div class="m"><div><b>${escapeHtml(title)}</b></div><div class="note" style="margin:0">${escapeHtml(about)} · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left</div></div><button type="button" class="btn" ${restore}>Restore</button></div>`;
 async function loadTrash() {
   const el = $('#trash');
   if (!el) return;
-  let L;
+  let deleted;
   try {
-    L = (await api(ofProfile('trash'))).tracks;
+    deleted = await api(ofProfile('trash'));
   } catch (e) {
     return;
   }
-  el.hidden = !L.length;
-  $('#trashl').innerHTML = L.map(
-    x =>
-      `<div class="sr tr"><div class="m"><div><b>${escapeHtml(x.title)}</b></div><div class="note" style="margin:0">${escapeHtml(x.artist)} · ${x.days_left} day${x.days_left === 1 ? '' : 's'} left</div></div><button type="button" class="btn" data-untrash="${escapeHtml(x.id)}">Restore</button></div>`,
-  ).join('');
-  $$('[data-untrash]', el).forEach(
+  const rows = [
+    ...deleted.profiles.map(p => trashRow(p.name, 'Profile', p.days_left, `data-unprofile="${escapeHtml(p.id)}"`)),
+    ...deleted.tracks.map(t => trashRow(t.title, t.artist, t.days_left, `data-untrash="${escapeHtml(t.id)}"`)),
+  ];
+  el.hidden = !rows.length;
+  $('#trashl').innerHTML = rows.join('');
+  $$('button', el).forEach(
     b =>
       (b.onclick = () => {
         b.disabled = true;
-        restoreFromTrash(b.dataset.untrash).then(loadTrash);
+        const { unprofile, untrash } = b.dataset;
+        (unprofile ? restoreProfile(unprofile) : restoreFromTrash(untrash)).then(loadTrash);
       }),
   );
 }

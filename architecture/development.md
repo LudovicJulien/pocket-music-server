@@ -29,7 +29,7 @@ server/beaglemusic/
     tracks.py     add, remove and edit tracks, Deezer covers
     shares.py     whose library each song and playlist is in
     playlists.py  playlist operations
-    profiles.py   profiles and their listening data
+    profiles.py   profiles and their listening data, kept 7 days once deleted
     artists.py    artist photos
     trash.py      deleted tracks, kept 7 days
   youtube/        search, suggestions and downloads

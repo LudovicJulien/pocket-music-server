@@ -19,6 +19,7 @@ sys.path[:0] = [os.path.join(ROOT, "server"), os.path.join(ROOT, "scripts")]
 from beaglemusic import __main__ as main_module  # noqa: E402
 from beaglemusic import api  # noqa: E402
 from beaglemusic.core import config, net, storage  # noqa: E402
+from beaglemusic.core.errors import NotFound  # noqa: E402
 from beaglemusic.music import library, profiles, tracks, trash  # noqa: E402
 from beaglemusic.system import backups, health, media, offsite  # noqa: E402
 from beaglemusic.youtube import discover, downloads, metadata, preview, search, ytdlp, ytworker  # noqa: E402
@@ -96,7 +97,36 @@ class ProfileWritesTest(unittest.TestCase):
         profiles.put_data(self.pid, {"ts": 7})
         profiles.apply({"action": "delete", "id": self.pid})
         profiles.flush()
-        self.assertEqual(os.listdir(profiles.folder()), ["index.json"])
+        self.assertFalse(os.path.exists(os.path.join(profiles.folder(), self.pid + ".json")))
+        self.assertEqual(profiles.all_profiles(), [])
+
+    def test_a_deleted_profile_can_be_restored_for_a_week(self):
+        profiles.put_data(self.pid, {"ts": 7})
+        profiles.apply({"action": "delete", "id": self.pid})
+        self.assertEqual([(p["name"], p["days_left"]) for p in profiles.deleted()], [("A", profiles.KEEP_DAYS)])
+        # its name was taken meanwhile
+        profiles.apply({"action": "create", "name": "a", "color": "#112233"})
+        profiles.purge()
+        restored = profiles.apply({"action": "restore", "id": self.pid})["profile"]
+        self.assertEqual((restored["id"], restored["name"]), (self.pid, "A 2"))
+        self.assertEqual(profiles.get_data(self.pid)["ts"], 7)
+        self.assertEqual(profiles.deleted(), [])
+        with self.assertRaises(NotFound):
+            profiles.apply({"action": "restore", "id": self.pid})
+
+    def test_a_deleted_profile_goes_for_good_after_a_week(self):
+        os.makedirs(os.path.join(self.dir, "playlists"))
+        images = ["playlists/mine.png", "playlists/used.png"]
+        for image in images:
+            storage.save_bytes(image, b"x")
+        mine, used = ({"id": i, "tracks": [], "image": i, "owners": {self.pid: 1}} for i in images)
+        library.save({"tracks": [], "playlists": [mine, used]})
+        profiles.apply({"action": "delete", "id": self.pid})
+        library.save({"tracks": [], "playlists": [{**used, "owners": {"ben": 1}}]})
+        with mock.patch.object(profiles.time, "time", return_value=time.time() + 8 * 86400):
+            profiles.purge()
+        self.assertEqual(profiles.deleted(), [])
+        self.assertEqual(os.listdir(os.path.join(self.dir, "playlists")), ["used.png"])
 
 
 class MetadataTest(unittest.TestCase):

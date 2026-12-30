@@ -3,8 +3,12 @@
 A phone often sends its listening data while music plays. To spare the SD card the data stays in memory and is written
 every WRITE_EVERY_S, and when the service stops. After a power cut the phone, which keeps its own copy, sends it again
 because the board's is older.
+
+A deleted profile is kept KEEP_DAYS in data/profiles/deleted-<ms>-<id>.json, with its listening data and its library, so
+that it can be restored.
 """
 
+import math
 import os
 import re
 import threading
@@ -14,17 +18,20 @@ from collections.abc import Callable
 from ..core import config, storage
 from ..core.errors import NotFound
 from ..core.types import JsonObject
-from . import shares
+from ..core.units import DAY_S
+from . import library, shares
 from .playlists import clean_name, remove_uploaded
 
 MAX_PROFILES = 12
 NAME_MAX = 24
 DATA_MAX_BYTES = 256 * 1024
 WRITE_EVERY_S = 30 * 60
+KEEP_DAYS = 7
 LOCK = threading.Lock()
 _held: dict[str, JsonObject] = {}  # profile id -> data not written yet
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 ID_RE = re.compile(r"^[0-9a-f]{8}$")
+DELETED_RE = re.compile(r"^deleted-(\d{13})-([0-9a-f]{8})\.json$")
 DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 YEAR_RE = re.compile(r"^\d{4}$")
 EMPTY_DATA = {"ts": 0, "favs": [], "plays": {}, "hist": [], "resume": None, "yr": {}}
@@ -91,13 +98,74 @@ def _update(profiles: list[JsonObject], profile: JsonObject, request: JsonObject
 
 
 def _delete(profiles: list[JsonObject], profile: JsonObject, request: JsonObject) -> JsonObject:
-    for image in shares.forget(profile["id"]):
-        remove_uploaded(image)
+    pid = profile["id"]
+    data_path = os.path.join(folder(), pid + ".json")
+    kept = {
+        "profile": profile,
+        "data": _held.get(pid) or storage.read_json(data_path, None),
+        "library": shares.library_of(pid),
+    }
+    storage.write_json(os.path.join(folder(), f"deleted-{int(time.time() * 1000):013d}-{pid}.json"), kept)
+    shares.forget(pid)
     profiles.remove(profile)
     _save_index(profiles)
-    _held.pop(profile["id"], None)
-    storage.remove_quietly(os.path.join(folder(), profile["id"] + ".json"))
+    _held.pop(pid, None)
+    storage.remove_quietly(data_path)
     return {"ok": True}
+
+
+def _deleted() -> list[tuple[str, str, float]]:
+    """(path, profile id, when it was deleted), oldest first."""
+    found = [(name, DELETED_RE.match(name)) for name in sorted(os.listdir(folder()))]
+    return [(os.path.join(folder(), name), m[2], int(m[1]) / 1000) for name, m in found if m]
+
+
+def deleted() -> list[JsonObject]:
+    """The profiles that can be restored, the last deleted first, for the page."""
+    out = []
+    for path, pid, deleted_at in reversed(_deleted()):
+        kept = storage.read_json(path, None)
+        if kept and not exists(pid):
+            days_left = max(1, math.ceil((deleted_at + KEEP_DAYS * DAY_S - time.time()) / DAY_S))
+            out.append({**kept["profile"], "days_left": days_left})
+    return out
+
+
+def _free_name(name: str, profiles: list[JsonObject]) -> str:
+    """The name, or "Ana 2" when another profile took it meanwhile."""
+    taken = {p["name"].lower() for p in profiles}
+    candidates = [name, *(f"{name[: NAME_MAX - 3]} {n}" for n in range(2, MAX_PROFILES + 2))]
+    return next(c for c in candidates if c.lower() not in taken)
+
+
+def _restore(profiles: list[JsonObject], pid: str) -> JsonObject:
+    path = next((path for path, deleted_id, _ in _deleted() if deleted_id == pid), None)
+    kept = storage.read_json(path, None) if path else None
+    if path is None or not kept or exists(pid):
+        raise NotFound("This profile is no longer in the trash.")
+    if len(profiles) >= MAX_PROFILES:
+        raise ValueError("Too many profiles.")
+    profile = {**kept["profile"], "name": _free_name(kept["profile"]["name"], profiles)}
+    if kept["data"]:
+        storage.write_json(os.path.join(folder(), pid + ".json"), kept["data"])
+    shares.put_back(pid, kept["library"])
+    _save_index([*profiles, profile])
+    os.remove(path)
+    return {"profile": profile}
+
+
+def purge() -> None:
+    """Forget for good the profiles deleted more than KEEP_DAYS ago, and the images only their playlists had."""
+    with LOCK:
+        for path, pid, deleted_at in _deleted():
+            if time.time() - deleted_at <= KEEP_DAYS * DAY_S:
+                continue
+            kept = storage.read_json(path, None)
+            used = {pl.get("image") for pl in library.read().get("playlists", [])}
+            for playlist in kept["library"]["playlists"] if kept and not exists(pid) else []:
+                if playlist.get("image") not in used:
+                    remove_uploaded(playlist.get("image"))
+            os.remove(path)
 
 
 _OPERATIONS: dict[str, Callable[[list[JsonObject], JsonObject, JsonObject], JsonObject]] = {
@@ -107,15 +175,17 @@ _OPERATIONS: dict[str, Callable[[list[JsonObject], JsonObject, JsonObject], Json
 
 
 def apply(request: JsonObject) -> JsonObject:
-    """create, or one of _OPERATIONS on an existing profile."""
+    """create, restore, or one of _OPERATIONS on an existing profile."""
     action = request.get("action")
-    if action != "create" and action not in _OPERATIONS:
+    if action not in ("create", "restore", *_OPERATIONS):
         raise ValueError("Unknown action.")
     with LOCK:
         profiles = all_profiles()
         if action == "create":
             return _create(profiles, request)
         pid = str(request.get("id", ""))
+        if action == "restore":
+            return _restore(profiles, pid)
         profile = next((p for p in profiles if p["id"] == pid), None)
         if profile is None:
             raise NotFound("Profile not found.")

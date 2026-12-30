@@ -81,6 +81,7 @@ def run_forever() -> None:
         try:
             backup_today()
             trash.purge()
+            profiles.purge()
         except OSError as e:
             print(f"Backup or trash: {e}", flush=True)
         offsite.copy_out()

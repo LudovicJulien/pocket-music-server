@@ -154,7 +154,7 @@ function schedulePush(ms) {
   pushTimer = setTimeout(() => pushNow(false), ms);
 }
 async function pushNow(beacon) {
-  if (localOnly()) return;
+  if (localOnly() || profile.deleted) return;
   clearTimeout(pushTimer);
   pushTimer = 0;
   const body = JSON.stringify({

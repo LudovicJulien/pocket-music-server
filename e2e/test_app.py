@@ -725,10 +725,14 @@ class AppTest:
         self.page.wait_for_selector("#ysq")
         self.wait_idle()
 
+    def delete_profile(self, pid):
+        if any(p["id"] == pid for p in shared.board.api("GET", "profiles")["profiles"]):
+            shared.board.api("POST", "profiles", {"action": "delete", "id": pid})
+
     def open_as_new_profile(self, name):
         """A second listener, on the same phone, whose library is empty. The profile goes at the end of the test."""
         made = shared.board.api("POST", "profiles", {"action": "create", "name": name, "color": "#0a84ff"})["profile"]
-        self.addCleanup(shared.board.api, "POST", "profiles", {"action": "delete", "id": made["id"]})
+        self.addCleanup(self.delete_profile, made["id"])
         self.page.evaluate("p => localStorage.setItem('bm_me', JSON.stringify(p))", made)
         self.page.goto(shared.board.url + "#home")
         self.page.reload()
@@ -745,6 +749,34 @@ class AppTest:
         self.assertNotEqual(self.page.evaluate(focused), "pname")
         self.page.locator("#pname").click()
         self.assertEqual(self.page.evaluate(focused), "pname")
+
+    def test_deleting_a_profile_asks_first_and_can_be_undone(self):
+        made = self.open_as_new_profile("Leaving")
+
+        def names():
+            return [p["name"] for p in shared.board.api("GET", "profiles")["profiles"]]
+
+        def ask():
+            self.page.locator("[data-acedit]").click()
+            self.page.locator(".mdl:not(.out) .btn", has_text="Delete").click()
+            self.page.wait_for_selector(".mdl:not(.out) .btn:text-is('Delete profile')")
+
+        ask()
+        self.page.locator(".mdl:not(.out) .btn", has_text="Cancel").click()
+        self.page.wait_for_selector(".mdl", state="detached")
+        self.assertIn("Leaving", names())
+        ask()
+        self.page.locator(".mdl:not(.out) .btn", has_text="Delete profile").click()
+        self.page.wait_for_selector("#who .wtile")
+        self.assertNotIn("Leaving", names())
+        self.assertNotIn(made["id"], self.page.evaluate("localStorage.getItem('bm_me') || ''"))
+        self.page.get_by_text(PROFILE, exact=True).click()
+        self.page.evaluate("location.hash = '#add'")
+        restore = self.page.locator(f"[data-unprofile='{made['id']}']")
+        restore.click()
+        self.page.wait_for_selector("#toast.show:has-text('is back')")
+        restore.wait_for(state="detached")
+        self.assertIn("Leaving", names())
 
     def test_the_buttons_keep_the_colour_of_the_profile(self):
         self.play_a_song()

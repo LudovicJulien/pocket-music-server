@@ -8,28 +8,18 @@ async function profileModal(p) {
     name: $('#pname', box).value.trim(),
     color: ($('input[name=pcol]:checked', box) || {}).value,
   });
-  return await openModal(
+  const answer = await openModal(
     p
       ? {
           title: 'Edit profile',
-          html:
-            profileForm(p) +
-            `<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history, stats and playlists. Its songs stay on the board for the other profiles.</p>`,
+          html: profileForm(p),
           actions: [
             { label: 'Cancel', cancel: true },
             { label: 'Delete', cls: 'red', kind: 'del' },
             { label: 'Save', cls: 'pri', primary: true, kind: 'save' },
           ],
           submit: async (box, a) => {
-            if (a.kind === 'del') {
-              await api('profiles', {
-                method: 'POST',
-                headers: JSON_HEADERS,
-                body: JSON.stringify({ action: 'delete', id: p.id }),
-              });
-              if (profile && profile.id === p.id) store.set('bm_me', null);
-              return { deleted: true };
-            }
+            if (a.kind === 'del') return { toDelete: true };
             const r = await api('profiles', {
               method: 'POST',
               headers: JSON_HEADERS,
@@ -58,6 +48,32 @@ async function profileModal(p) {
           },
         },
   );
+  return answer && answer.toDelete ? confirmDeleteProfile(p) : answer;
+}
+/* { deleted: true }, or null when the person changes their mind */
+function confirmDeleteProfile(p) {
+  return openModal({
+    danger: true,
+    icon: icons.warn,
+    title: 'Delete this profile?',
+    html: `<p>“<b>${escapeHtml(p.name)}</b>” will lose its favourites, history, stats and the playlists only it has. Its songs stay on the board for the other profiles.</p><p class="note">You can restore it for 7 days, at the bottom of the Add page.</p>`,
+    actions: [
+      { label: 'Cancel', cancel: true, focus: true },
+      { label: 'Delete profile', cls: 'red', primary: true },
+    ],
+    submit: async () => {
+      await api('profiles', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action: 'delete', id: p.id }),
+      });
+      if (profile && profile.id === p.id) {
+        profile.deleted = true;
+        store.set('bm_me', null);
+      }
+      return { deleted: true };
+    },
+  });
 }
 function profilesHtml(editing) {
   const tiles =

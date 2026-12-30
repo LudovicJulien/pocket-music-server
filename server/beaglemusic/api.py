@@ -312,7 +312,7 @@ def delete_track(req: Request) -> Answer:
 
 @route("GET", "/api/trash")
 def get_trash(req: Request) -> Answer:
-    return {"tracks": trash.entries(req.profile())}
+    return {"tracks": trash.entries(req.profile()), "profiles": profiles.deleted()}
 
 
 @route("POST", "/api/trash")

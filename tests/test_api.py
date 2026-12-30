@@ -383,6 +383,25 @@ class ApiTest(unittest.TestCase):
         code, _ = self.srv.call("POST", "/api/add?" + ben, {"source": "library", "id": "yt-aaaaaaaaaaa"})
         self.assertEqual(code, 200)
 
+    def test_a_restored_profile_finds_its_library_again(self):
+        ana, ben = self.srv.profile(), self.srv.profile("Ben")
+        pid = ana.removeprefix("profile=")
+        songs = self.owned_by(ana)
+        made = self.srv.call("POST", "/api/playlists?" + ana, {"action": "create", "name": "Mix"})[1]["playlist"]
+        body = {"action": "update", "id": made["id"], "tracks": list(songs)}
+        self.assertEqual(self.srv.call("POST", "/api/playlists?" + ana, body)[0], 200)
+        before = self.srv.library()["playlists"]
+        self.srv.call("POST", "/api/profiles", {"action": "delete", "id": pid})
+        self.assertEqual(self.srv.library()["playlists"], [])
+        self.srv.call("POST", "/api/add?" + ben, {"source": "library", "id": "yt-aaaaaaaaaaa"})
+        listed = self.srv.call("GET", "/api/trash?" + ben)[1]["profiles"]
+        self.assertEqual([(p["id"], p["days_left"]) for p in listed], [(pid, 7)])
+        self.assertEqual(self.srv.call("POST", "/api/profiles", {"action": "restore", "id": pid})[0], 200)
+        self.assertEqual(self.owned_by(ana), songs)
+        self.assertEqual(list(self.owned_by(ben)), ["yt-aaaaaaaaaaa"])
+        self.assertEqual(self.srv.library()["playlists"], before)
+        self.assertEqual(self.srv.call("GET", "/api/trash?" + ben)[1]["profiles"], [])
+
     def test_the_profiles_of_an_older_version_all_keep_the_shared_library(self):
         ana, ben = self.srv.profile(), self.srv.profile("Ben")
         self.srv.stop()

@@ -71,9 +71,33 @@ def claim_all(pid: str) -> None:
                 item["owners"] = {pid: 0}
 
 
-def forget(pid: str) -> list[str]:
-    """A profile is deleted. Its songs stay on the board, where others can add them; the playlists only it had go.
-    Returns the images of those."""
+def library_of(pid: str) -> JsonObject:
+    """What put_back() needs to rebuild the library of a profile about to be deleted."""
+    lib = library.read()
+    return {
+        "tracks": {t["id"]: t["owners"][pid] for t in lib["tracks"] if pid in (t.get("owners") or {})},
+        "playlists": [pl for pl in lib.get("playlists", []) if pid in (pl.get("owners") or {})],
+    }
+
+
+def put_back(pid: str, kept: JsonObject) -> None:
+    """Rebuild the library of a restored profile, without the songs that left the board meanwhile."""
+    with library.editing() as lib:
+        on_board = {t["id"]: t for t in lib["tracks"]}
+        for track_id, added in kept["tracks"].items():
+            if track_id in on_board:
+                on_board[track_id]["owners"] = {**(on_board[track_id].get("owners") or {}), pid: added}
+        playlists = lib.setdefault("playlists", [])
+        for old in kept["playlists"]:
+            playlist = next((pl for pl in playlists if pl["id"] == old["id"]), None)
+            if playlist is None:
+                playlist = {**old, "owners": {}, "tracks": [t for t in old["tracks"] if t in on_board]}
+                playlists.append(playlist)
+            playlist["owners"] = {**(playlist.get("owners") or {}), pid: old["owners"][pid]}
+
+
+def forget(pid: str) -> None:
+    """A profile is deleted. Its songs stay on the board, where others can add them; the playlists only it had go."""
     with library.editing() as lib:
         for track in lib["tracks"]:
             if pid in (track.get("owners") or {}):
@@ -82,7 +106,6 @@ def forget(pid: str) -> list[str]:
         gone = [pl for pl in playlists if pid in (pl.get("owners") or {}) and not take(pl, pid)]
         if gone:
             lib["playlists"] = [pl for pl in playlists if pl not in gone]
-    return [pl["image"] for pl in gone if pl.get("image")]
 
 
 def require(items: list[JsonObject], item_id: str, pid: str, missing: str) -> JsonObject:
