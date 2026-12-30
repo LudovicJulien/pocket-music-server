@@ -1025,8 +1025,12 @@ function openModal(o) {
     document.body.classList.add('mdl-open');
     pullable(w);
     if (o.setup) o.setup(box, close);
+    /* on a phone, a field takes the focus only when it asks for it: the keyboard would cover what there is to edit */
     const f =
-      $('input[autofocus]', box) || $('button[autofocus]', box) || $('input[type=text]', box) || $('[data-ma]', box);
+      $('input[autofocus]', box) ||
+      $('button[autofocus]', box) ||
+      (!IS_TOUCH && $('input[type=text]', box)) ||
+      $('[data-ma]', box);
     f && f.focus({ preventScroll: true });
   });
 }

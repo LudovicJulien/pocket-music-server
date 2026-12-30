@@ -1,7 +1,7 @@
 /* Profiles and the iPhone screen fit. */
 function profileForm(p) {
   const pick = Math.floor(Math.random() * PROFILE_COLORS.length);
-  return `<div class="fld"><input id="pname" type="text" maxlength="24" placeholder="First name" aria-label="First name" value="${escapeHtml(p ? p.name : '')}" autocomplete="off" autofocus></div><div class="swatches" role="radiogroup" aria-label="Colour">${PROFILE_COLORS.map((c, i) => `<label class="sw"><input type="radio" name="pcol" value="${c}"${(p ? p.color === c : i === pick) ? ' checked' : ''} aria-label="Colour ${i + 1}"><span style="background:${c}"></span></label>`).join('')}</div>`;
+  return `<div class="fld"><input id="pname" type="text" maxlength="24" placeholder="First name" aria-label="First name" value="${escapeHtml(p ? p.name : '')}" autocomplete="off"${p ? '' : ' autofocus'}></div><div class="swatches" role="radiogroup" aria-label="Colour">${PROFILE_COLORS.map((c, i) => `<label class="sw"><input type="radio" name="pcol" value="${c}"${(p ? p.color === c : i === pick) ? ' checked' : ''} aria-label="Colour ${i + 1}"><span style="background:${c}"></span></label>`).join('')}</div>`;
 }
 async function profileModal(p) {
   const body = box => ({

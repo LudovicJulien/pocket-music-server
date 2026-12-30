@@ -676,6 +676,16 @@ class AppTest:
         self.wait_idle()
         return made
 
+    def test_editing_a_profile_opens_the_keyboard_only_from_the_name(self):
+        self.page.evaluate("location.hash = '#home'")
+        self.page.locator("[data-acedit]").click()
+        self.page.wait_for_selector(".mdl-box #pname")
+        self.page.wait_for_timeout(300)
+        focused = "document.activeElement.id"
+        self.assertNotEqual(self.page.evaluate(focused), "pname")
+        self.page.locator("#pname").click()
+        self.assertEqual(self.page.evaluate(focused), "pname")
+
     def test_the_buttons_keep_the_colour_of_the_profile(self):
         self.play_a_song()
         # the cover that plays colours the background
