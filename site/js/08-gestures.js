@@ -378,7 +378,7 @@ document.addEventListener('keydown', e => {
   const zoomable = () => CAN_ANIMATE && !!$('#view .dh>.cv');
   const KICK = 0.3,
     under = p => {
-      if (underPage) underPage.style.setProperty('--dim', (0.45 * (1 - p)).toFixed(3));
+      if (underPage) underPage.style.setProperty('--shade', (0.45 * (1 - p)).toFixed(3));
     },
     kick = p => {
       if (underPage) underPage.style.transform = p < 1 ? `translateX(${(p - 1) * KICK * innerWidth}px)` : '';
@@ -460,7 +460,7 @@ document.addEventListener('keydown', e => {
     );
     if (underPage) {
       underPage.classList.add('go');
-      under(0);
+      under(1);
     }
     return flyCover(from, to);
   };

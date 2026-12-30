@@ -446,13 +446,12 @@ body.mdl-open {
 #view.enter {
   animation: vin 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+/* no fade: white titles would show grey first */
 @keyframes vin {
   from {
-    opacity: 0;
     transform: translateY(12px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }
@@ -744,7 +743,9 @@ body.who-open {
   position: relative;
   isolation: isolate;
 }
-.app::before {
+/* the page kept behind a swipe has the same glow, or it would look darker until the swipe ends */
+.app::before,
+.under::before {
   content: '';
   position: fixed;
   inset: 0 0 calc(0px - var(--gap));
@@ -756,7 +757,8 @@ body.who-open {
     radial-gradient(900px 620px at 78% -8%, var(--amb), transparent 72%),
     radial-gradient(620px 460px at 2% 104%, var(--amb), transparent 70%);
 }
-body.theme-off .app::before {
+body.theme-off .app::before,
+body.theme-off .under::before {
   opacity: 0;
 }
 .sidebar {

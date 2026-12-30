@@ -114,7 +114,8 @@ function keepUnder(h) {
   /* the copy never draws more of its lists */
   $$('.lz', c).forEach(e => e.replaceWith());
   keptUnders.delete(h);
-  keptUnders.set(h, { el: c, bg: +b.opacity > 0.5 ? b.backgroundColor : '' });
+  const tinted = +b.opacity > 0.5;
+  keptUnders.set(h, { el: c, bg: tinted ? b.backgroundColor : '', shade: tinted ? b.backgroundImage : '' });
   if (keptUnders.size > 6) keptUnders.delete(keptUnders.keys().next().value);
 }
 function showUnder(h, from) {
@@ -122,7 +123,7 @@ function showUnder(h, from) {
     m = $('#main');
   if (!u || underPage) return;
   const w = (underPage = document.createElement('div'));
-  w.className = 'under';
+  w.className = u.bg ? 'under tinted' : 'under';
   w.inert = true;
   w.setAttribute('aria-hidden', 'true');
   Object.assign(w.style, {
@@ -131,6 +132,7 @@ function showUnder(h, from) {
     width: m.offsetWidth + 'px',
     height: m.offsetHeight + 'px',
     backgroundColor: u.bg,
+    backgroundImage: u.shade,
   });
   w.append(u.el);
   m.before(w);
@@ -187,8 +189,12 @@ function coverPose(cv) {
 /* the transform that draws an element laid out on `base` the way `pose` is drawn */
 const poseOn = (base, { box, tilt }) =>
   `translate(${box.left - base.left}px,${box.top - base.top}px) ${tilt} scale(${box.width / base.width},${box.height / base.height})`;
-/* what a flight shows of a cover: its picture, or a copy of the cover when it has none (an artist's initials) */
-const flightFace = ({ cv, src }) => (src ? Object.assign(new Image(), { src, alt: '' }) : cv.cloneNode(true));
+/* what a flight shows: the pictures of the covers it links, or copies of the covers when neither has one (an artist's
+   initials) */
+function flightFaces(poses) {
+  const pictures = poses.filter(p => p.src).map(({ src }) => Object.assign(new Image(), { src, alt: '' }));
+  return pictures.length ? pictures : poses.map(({ cv }) => cv.cloneNode(true));
+}
 /* From one pose to the other; without a place to land (a card off screen), the cover fades where it was. */
 function flyCover(from, to) {
   endFlight();
@@ -204,7 +210,7 @@ function flyCover(from, to) {
     borderRadius: look.borderRadius,
     boxShadow: look.boxShadow,
   });
-  const faces = [from, to].filter(Boolean).map(flightFace);
+  const faces = flightFaces([from, to].filter(Boolean));
   el.append(...faces);
   document.body.append(el);
   const start = poseOn(base, from),
@@ -353,30 +359,23 @@ function route() {
     bgSettled();
   }
 }
-/* opened or closed with a tap: the new page fades in while the cover flies */
+/* opened or closed with a tap: the new page is there at once, under the cover that flies */
 function transition(nav) {
   const from = inView(nav.src) ? coverPose(nav.src) : null;
   render(nav);
   bgSettled(nav.back ? settle() : null);
   /* measured before arrive() moves the page: the cover would land beside its place, then jump to it */
   const to = from && landing(nav);
-  arrive();
+  if (nav.opening) arrive();
   if (from) flyCover(from, to);
 }
-/* The page opened or closed with a tap fades in from dark: the old one is gone at once, so the texts of the two
-   pages never show over each other. */
+/* A page opened with a tap rises into place. It does not fade in: white titles would show grey first. */
 function arrive() {
-  $('#main').animate(
-    [
-      { opacity: 0, transform: 'translateY(8px)' },
-      { opacity: 1, transform: 'none' },
-    ],
-    {
-      duration: 300,
-      easing: 'cubic-bezier(0, 0, 0.2, 1)',
-      fill: 'backwards',
-    },
-  );
+  $('#main').animate([{ transform: 'translateY(8px)' }, { transform: 'none' }], {
+    duration: 300,
+    easing: 'cubic-bezier(0, 0, 0.2, 1)',
+    fill: 'backwards',
+  });
 }
 function render(nav) {
   if (nav.keepAs) keepUnder(nav.keepAs);

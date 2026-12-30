@@ -323,7 +323,7 @@ class AppTest:
             self.assertEqual(landed["faces"], 2)
 
     def test_a_page_change_runs_no_view_transition(self):
-        # the page, its tilted cards and the dock's glass stay as they are drawn; the new page fades in
+        # the page, its tilted cards and the dock's glass stay as they are drawn
         self.page.evaluate("location.hash = '#home'")
         self.wait_idle()
         self.page.evaluate(FLIGHT_WATCH)
@@ -331,7 +331,8 @@ class AppTest:
         flight = self.page.evaluate(FLIGHT)
         self.assertIsNotNone(flight, "no cover flew")
         self.assertEqual(flight["transitions"], 0)
-        self.assertLess(float(flight["page"]), 1)
+        # no fade either: white titles would show grey first
+        self.assertEqual(flight["page"], "1")
         self.wait_idle()
         self.assertEqual(self.page.evaluate("getComputedStyle(document.querySelector('#main')).opacity"), "1")
 
@@ -363,6 +364,65 @@ class AppTest:
         )
         self.page.wait_for_function("() => location.hash === '#albums'", timeout=5000)
         self.wait_idle()
+
+    def give_artist_a_photo(self, name):
+        """Until the end of the test."""
+        path = os.path.join(shared.board.dir, "www", "library.json")
+        with open(path, encoding="utf-8") as f:
+            before = f.read()
+
+        def write(text):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+
+        self.addCleanup(write, before)
+        write(json.dumps({**json.loads(before), "artists": {name: {"image": "thumbs/yt-e2e0000000@800.png"}}}))
+        self.page.reload()
+
+    def test_the_page_behind_is_ready_when_swiped_back(self):
+        # the page of an artist took the picture of the card behind it, which came back with initials
+        self.give_artist_a_photo("Neon Coast")
+        for page in ("#home", "#artists"):
+            self.page.evaluate("h => { location.hash = h }", page)
+            card = self.page.locator("#view a.card.round", has_text="Neon Coast")
+            card.locator("img.ok").wait_for()
+            self.wait_idle()
+            card.click()
+            self.at("#artist/")
+            seen = self.page.evaluate(
+                """async () => {
+                const main = document.querySelector('#main'), seen = { flight: 0, initials: 0, bare: 0 };
+                const frame = () => new Promise(r => requestAnimationFrame(r));
+                // plain events: WebKit on Linux cannot make touches
+                const send = (type, x) => {
+                    const t = { identifier: 1, target: main, clientX: x, clientY: 420 };
+                    const down = type === 'touchend' ? [] : [t];
+                    main.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }),
+                        { touches: down, targetTouches: down, changedTouches: [t] }));
+                };
+                const look = () => {
+                    const under = document.querySelector('.under');
+                    if (under) {
+                        seen.shade = +under.style.getPropertyValue('--shade');
+                        seen.dim = getComputedStyle(under).getPropertyValue('--dim').trim();
+                    }
+                    const flight = document.querySelector('.flight');
+                    if (flight) { seen.flight++; if (flight.querySelector('b')) seen.initials++ }
+                    for (const card of document.querySelectorAll('.under a.card.round, #view a.card.round'))
+                        if (card.textContent.includes('Neon Coast') && !card.querySelector('img')) seen.bare++;
+                };
+                send('touchstart', 8);
+                for (let x = 28; x <= 300; x += 24) { send('touchmove', x); await frame(); look() }
+                send('touchend', 300);
+                for (const end = performance.now() + 1500; performance.now() < end; look()) await frame();
+                return seen;
+            }"""
+            )
+            self.assertEqual(self.page.evaluate("location.hash"), page)
+            self.assertGreater(seen["flight"], 0)
+            self.assertEqual((seen["initials"], seen["bare"]), (0, 0), page)
+            # the page behind ends the swipe as bright as it is afterwards, its grey texts still grey
+            self.assertEqual((seen["shade"], seen["dim"]), (0, "#a1a1a6"), page)
 
     def open_home_screen_app(self):
         """The app as opened from the iPhone's home screen, instead of the page of setUp()."""

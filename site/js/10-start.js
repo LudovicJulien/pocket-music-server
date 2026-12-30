@@ -333,10 +333,19 @@ function keepCover(i) {
   keptCovers.set(k, i);
   if (keptCovers.size > KEPT_MAX) keptCovers.delete(keptCovers.keys().next().value);
 }
+/* The page kept to be shown behind this one may show the same picture, as an artist's card does: it gets a copy,
+   or only the colours and initials under the picture would be left there. */
+function leaveCoverBehind(img) {
+  if (![...keptUnders.values()].some(under => under.el.contains(img))) return;
+  const copy = img.cloneNode();
+  copy.decoding = 'sync';
+  img.replaceWith(copy);
+}
 function watchCover(i) {
   if (i.classList.contains('known')) {
     const k = keptCovers.get(i.getAttribute('src'));
     if (k && k !== i && !k.isConnected) {
+      leaveCoverBehind(k);
       k.className = 'ok known';
       k.loading = 'eager';
       i.replaceWith(k);

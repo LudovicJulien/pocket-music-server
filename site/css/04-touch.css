@@ -341,6 +341,12 @@ body.zooming #pgbg {
   background: var(--bg);
   pointer-events: none;
 }
+.under::before {
+  position: absolute;
+}
+.under.tinted::before {
+  display: none;
+}
 .under > main {
   height: 100%;
 }
@@ -349,7 +355,7 @@ body.zooming #pgbg {
   position: absolute;
   inset: 0;
   background: #000;
-  opacity: var(--dim, 0.4);
+  opacity: var(--shade, 0.4);
 }
 .under.go {
   transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
