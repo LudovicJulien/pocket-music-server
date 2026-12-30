@@ -18,7 +18,7 @@ Pocket Music Server turns a Raspberry Pi, a mini PC, an old laptop or a small bo
 - **A real app on your phone.** Add it to the home screen: it opens full screen, with lock-screen controls and gestures.
 - **Music without a connection.** Download a song, an album or a playlist to your phone and play it anywhere.
 - **A tidy library.** Artists, albums and covers are filled in for you, and every song plays at the same volume.
-- **A profile for each listener.** Up to 12 people, each with their own favourites, suggestions and yearly recap.
+- **A library for each listener.** Up to 12 profiles, each with their own songs, playlists, favourites, suggestions and yearly recap.
 - **Private access.** With Tailscale, only your own devices can open the app, at home or away.
 
 | Download from the ⋯ menu | See what is on your phone | Make playlists |

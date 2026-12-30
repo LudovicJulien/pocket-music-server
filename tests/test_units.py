@@ -65,7 +65,10 @@ class ProfileWritesTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
-        for patch in (mock.patch.dict(config.CFG, data_dir=self.dir), mock.patch.dict(profiles._held, clear=True)):
+        for patch in (
+            mock.patch.dict(config.CFG, data_dir=self.dir, library_dir=self.dir),
+            mock.patch.dict(profiles._held, clear=True),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         self.pid = profiles.apply({"action": "create", "name": "A", "color": "#112233"})["profile"]["id"]
@@ -577,18 +580,28 @@ class DownloadQueueTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_the_queue_refuses_more_than_its_cap_of_waiting_songs(self):
-        first = downloads.enqueue("https://youtu.be/a")
-        downloads.enqueue("https://youtu.be/b")
+        first = downloads.enqueue("https://youtu.be/a", "p1")
+        downloads.enqueue("https://youtu.be/b", "p1")
         with self.assertRaises(downloads.QueueFull):
-            downloads.enqueue("https://youtu.be/c")
+            downloads.enqueue("https://youtu.be/c", "p1")
         first.status = downloads.JobStatus.DONE
-        downloads.enqueue("https://youtu.be/c")
+        downloads.enqueue("https://youtu.be/c", "p1")
         self.assertEqual(downloads._queue.qsize(), 3)
 
+    def test_a_song_added_by_another_profile_meanwhile_is_not_downloaded_again(self):
+        job = downloads.enqueue("https://youtu.be/dQw4w9WgXcQ", "p1")
+        with (
+            mock.patch.object(downloads.shares, "add_track", return_value={"title": "Song"}) as add,
+            mock.patch.object(downloads, "download") as download,
+        ):
+            downloads._process(job, job.label)
+        add.assert_called_once_with("yt-dQw4w9WgXcQ", "p1")
+        download.assert_not_called()
+
     def test_the_page_gets_the_jobs_newest_first_as_json(self):
-        downloads.enqueue("https://youtu.be/a")
+        downloads.enqueue("https://youtu.be/a", "p1")
         downloads.jobs[0].status = downloads.JobStatus.DONE
-        downloads.enqueue("https://youtu.be/b")
+        downloads.enqueue("https://youtu.be/b", "p1")
         listed = json.loads(json.dumps(downloads.snapshot()))
         self.assertEqual(
             [(j["label"], j["status"]) for j in listed],
@@ -765,6 +778,19 @@ class FfmpegPauseTest(unittest.TestCase):
             media.run_ffmpeg(["sleep", "5"], 1)
 
 
+class VideoIdTest(unittest.TestCase):
+    def test_the_id_is_read_from_every_kind_of_link(self):
+        for link in (
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x",
+            "https://music.youtube.com/watch?list=x&v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ?si=1",
+            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+        ):
+            self.assertEqual(search.video_id(link), "dQw4w9WgXcQ", link)
+        for link in ("https://www.youtube.com/playlist?list=x", "https://www.youtube.com/@channel", ""):
+            self.assertEqual(search.video_id(link), "", link)
+
+
 class StorageTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -810,35 +836,35 @@ class StorageTest(unittest.TestCase):
                 "playlists": [{"id": "p", "tracks": ["c", "b", "a"]}, {"id": "q", "tracks": ["a"]}],
             }
         )
-        return tracks.remove("b")
+        return tracks.remove("b", "p1")
 
     def test_a_restored_track_returns_to_its_place(self):
         before_id = self._deleted()
         self.assertFalse(os.path.exists(os.path.join(self.dir, "music", "b.m4a")))
-        self.assertEqual([(e["title"], e["days_left"]) for e in trash.entries()], [("B", trash.KEEP_DAYS)])
-        trash.restore(before_id)
+        self.assertEqual([(e["title"], e["days_left"]) for e in trash.entries("p1")], [("B", trash.KEEP_DAYS)])
+        trash.restore(before_id, "p1")
         d = library.load()
         self.assertEqual([t["id"] for t in d["tracks"]], ["a", "b", "c"])
         self.assertEqual([p["tracks"] for p in d["playlists"]], [["c", "b", "a"], ["a"]])
         with open(os.path.join(self.dir, "music", "b.m4a"), "rb") as f:
             self.assertEqual(f.read(), b"audio")
-        self.assertEqual(trash.entries(), [])
+        self.assertEqual(trash.entries("p1"), [])
 
     def test_a_track_added_again_is_not_overwritten_by_a_restore(self):
         entry_id = self._deleted()
-        tracks.add({"id": "b", "title": "New", "file": "music/b.m4a"})
+        tracks.add({"id": "b", "title": "New", "file": "music/b.m4a"}, "p1")
         with self.assertRaises(ValueError):
-            trash.restore(entry_id)
+            trash.restore(entry_id, "p1")
         self.assertEqual(library.load()["tracks"][-1]["title"], "New")
-        self.assertEqual(len(trash.entries()), 1)
+        self.assertEqual(len(trash.entries("p1")), 1)
 
     def test_the_trash_empties_after_a_week_or_when_space_runs_out(self):
         self._deleted()
         trash.purge()
-        self.assertEqual(len(trash.entries()), 1)
+        self.assertEqual(len(trash.entries("p1")), 1)
         with mock.patch.object(trash.time, "time", return_value=time.time() + 8 * 86400):
             trash.purge()
-        self.assertEqual(trash.entries(), [])
+        self.assertEqual(trash.entries("p1"), [])
         shutil.rmtree(os.path.join(self.dir, "music"))
         self._deleted()
         with (
@@ -846,7 +872,7 @@ class StorageTest(unittest.TestCase):
             mock.patch.object(storage, "need_space"),
         ):
             trash.need_space()
-        self.assertEqual(trash.entries(), [])
+        self.assertEqual(trash.entries("p1"), [])
 
     def test_folders_of_interrupted_downloads_are_removed(self):
         os.makedirs(os.path.join(self.dir, "bm-abc"))
@@ -896,7 +922,7 @@ class DiscoverTest(unittest.TestCase):
         return {"id": vid, "title": title, "artist": artist, "url": "u-" + vid, "duration": duration}
 
     def test_candidates_skip_owned_and_off_topic_videos(self):
-        owned = discover.Owned({"yt-own": {"title": "Song", "artist": "Prospa", "url": "u-own"}})
+        owned = discover.Owned([{"id": "yt-own", "title": "Song", "artist": "Prospa", "url": "u-own"}])
         rows = [
             self.video("own", "Song"),
             self.video("re", "Prospa - Song (Official Video)"),

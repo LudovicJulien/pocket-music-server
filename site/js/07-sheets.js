@@ -220,7 +220,7 @@ async function menuAction(a, track, ctx) {
   }
   if (a === 'unpl')
     return adminDo(async () => {
-      await api('playlists', {
+      await api(ofProfile('playlists'), {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify({ action: 'remove', id: ctx.pl, track: track.id }),
@@ -239,13 +239,15 @@ async function movePlaylistTrack(pid, from, to) {
   const ids = playlistTracks(p).map(t => t.id),
     [m] = ids.splice(from, 1);
   ids.splice(to, 0, m);
-  p.tracks = ids;
+  /* a playlist shared with other profiles may hold songs that are not in this library: they keep their place */
+  const shown = new Set(ids);
+  p.tracks = p.tracks.map(id => (shown.has(id) ? ids.shift() : id));
   rerender();
   await adminDo(async () => {
-    await api('playlists', {
+    await api(ofProfile('playlists'), {
       method: 'POST',
       headers: JSON_HEADERS,
-      body: JSON.stringify({ action: 'reorder', id: pid, tracks: ids }),
+      body: JSON.stringify({ action: 'reorder', id: pid, tracks: p.tracks }),
     });
   });
   await loadLibrary();
@@ -322,37 +324,47 @@ function editTrack(track) {
   }).then(async r => {
     if (!r || !r.id) return;
     await loadLibrary();
-    rerender();
+    refreshOrClose();
     toast('Info saved');
   });
 }
 
 async function confirmDelete(track) {
+  const shared = Object.keys(track.owners || {}).some(pid => pid !== profile.id),
+    after = shared
+      ? 'Other profiles have it too: it stays on the board for them.'
+      : 'No other profile has it: it goes to the trash for 7 days, at the bottom of the Add page. It may go sooner if the board runs out of space.';
   const ok = await openModal({
     danger: true,
     icon: icons.warn,
     title: 'Delete this song?',
-    html: `<p>“<b>${escapeHtml(track.title)}</b>” by ${escapeHtml(track.artist)} will be removed from the library and from every playlist.</p><p class="note">It stays in the trash for 7 days, at the bottom of the Add page. It may go sooner if the board runs out of space.</p>`,
+    html: `<p>“<b>${escapeHtml(track.title)}</b>” by ${escapeHtml(track.artist)} will be removed from your library and your playlists.</p><p class="note">${after}</p>`,
     actions: [
       { label: 'Cancel', cancel: true, focus: true },
       { label: 'Delete', cls: 'red', primary: true },
     ],
-    submit: () => api('track?id=' + encodeURIComponent(track.id), { method: 'DELETE' }),
+    submit: () => api(ofProfile('track?id=' + encodeURIComponent(track.id)), { method: 'DELETE' }),
   });
   if (ok) {
     const fav = favs.has(track.id);
     removeFromQueue(track.id);
-    toast('Song deleted. Tap to undo', () => restoreFromTrash(ok.trash, fav));
+    toast('Song deleted. Tap to undo', () => undoDelete(track, ok.trash, fav));
     await loadLibrary();
-    rerender();
+    refreshOrClose();
   }
 }
-async function restoreFromTrash(id, fav) {
+const restoreFromTrash = id => bringBack('trash', { action: 'restore', id });
+/* the song is in the trash, or still on the board for the other profiles */
+const undoDelete = (track, trashId, fav) =>
+  trashId
+    ? bringBack('trash', { action: 'restore', id: trashId }, fav)
+    : bringBack('add', { source: 'library', id: track.id }, fav);
+async function bringBack(path, request, fav) {
   try {
-    const answer = await api('trash', {
+    const answer = await api(ofProfile(path), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'restore', id }),
+      headers: JSON_HEADERS,
+      body: JSON.stringify(request),
     });
     if (fav) {
       favs.add(answer.track.id);
@@ -370,7 +382,7 @@ async function loadTrash() {
   if (!el) return;
   let L;
   try {
-    L = (await api('trash')).tracks;
+    L = (await api(ofProfile('trash'))).tracks;
   } catch (e) {
     return;
   }
@@ -392,13 +404,13 @@ async function confirmDeletePlaylist(p) {
     danger: true,
     icon: icons.warn,
     title: 'Delete this playlist?',
-    html: `<p>The playlist “<b>${escapeHtml(p.name)}</b>” will be deleted. Its songs stay on the board.</p><p class="mdl-warn">This can’t be undone.</p>`,
+    html: `<p>The playlist “<b>${escapeHtml(p.name)}</b>” will be deleted from your library. Its songs stay there.</p><p class="mdl-warn">This can’t be undone.</p>`,
     actions: [
       { label: 'Cancel', cancel: true, focus: true },
       { label: 'Delete playlist', cls: 'red', primary: true },
     ],
     submit: async box => {
-      await api('playlists', {
+      await api(ofProfile('playlists'), {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify({ action: 'delete', id: p.id }),
@@ -429,7 +441,7 @@ function pickPlaylist(track) {
           return;
         }
         adminDo(async () => {
-          const r = await api('playlists', {
+          const r = await api(ofProfile('playlists'), {
             method: 'POST',
             headers: JSON_HEADERS,
             body: JSON.stringify({ action: 'add', id: b.dataset.pid, track: track.id }),
@@ -493,7 +505,7 @@ function editPlaylist(playlist, thenAdd) {
       let pl;
       if (!playlist) {
         pl = (
-          await api('playlists', {
+          await api(ofProfile('playlists'), {
             method: 'POST',
             headers: JSON_HEADERS,
             body: JSON.stringify({ action: 'create', name, image: form.file ? '' : form.image }),
@@ -502,7 +514,8 @@ function editPlaylist(playlist, thenAdd) {
       } else {
         const body = { action: 'update', id: playlist.id, name };
         if (!form.file && form.image !== playlist.image) body.image = form.image;
-        pl = (await api('playlists', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) })).playlist;
+        pl = (await api(ofProfile('playlists'), { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) }))
+          .playlist;
       }
       if (form.file)
         await api('playlist-image?id=' + encodeURIComponent(pl.id), {
@@ -511,7 +524,7 @@ function editPlaylist(playlist, thenAdd) {
           body: form.file,
         });
       if (thenAdd)
-        await api('playlists', {
+        await api(ofProfile('playlists'), {
           method: 'POST',
           headers: JSON_HEADERS,
           body: JSON.stringify({ action: 'add', id: pl.id, track: thenAdd.id }),

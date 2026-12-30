@@ -516,6 +516,21 @@ function goBack() {
   if (IS_HOME_SCREEN_APP) replacePage('#' + navStack[navStack.length - 2]);
   else history.back();
 }
+/* what the back button does: to the page before, or to the parent of a page opened directly */
+function closePage(parent) {
+  if (historyDepth > 0) goBack();
+  else goRoot('#' + parent);
+}
+/* After a song was deleted or renamed: the page is drawn again, or closed when it showed an album or an artist that
+   no longer has any song. */
+function refreshOrClose() {
+  const { name, arg } = parseHash(),
+    isEmpty =
+      (name === 'album' && !albumsOf(tracks).some(a => a.key === arg)) ||
+      (name === 'artist' && !artistsOf(tracks).some(a => a.name === arg));
+  if (isEmpty) closePage(PARENT_PAGE[name]);
+  else rerender();
+}
 function goRoot(h) {
   if (pendingRoot !== null) {
     pendingRoot = h;

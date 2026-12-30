@@ -18,7 +18,7 @@ from ..core import config, storage
 from ..core.config import CFG
 from ..core.errors import QueueFull
 from ..core.types import JsonObject
-from ..music import artists, tracks, trash
+from ..music import artists, shares, tracks, trash
 from ..system import media
 from . import metadata, search, ytdlp
 
@@ -41,10 +41,11 @@ class JobStatus(StrEnum):
 
 @dataclass
 class Job:
-    """A download, as the page lists it."""
+    """A download, as the page lists it, for the library of a profile."""
 
     id: str
     label: str
+    profile: str
     kind: str = "youtube"
     status: JobStatus = JobStatus.QUEUED
     message: str = "Waiting in the YouTube queue"
@@ -79,8 +80,8 @@ def is_youtube_url(url: str) -> bool:
     return url.startswith(("http://", "https://")) and host in YOUTUBE_HOSTS
 
 
-def enqueue(url: str) -> Job:
-    job = Job(id=str(int(time.time() * 1000)), label=url)
+def enqueue(url: str, pid: str) -> Job:
+    job = Job(id=str(int(time.time() * 1000)), label=url, profile=pid)
     cap = int(CFG["yt_max_queue"])
     with _jobs_lock:
         if sum(j.waiting for j in jobs) >= cap:
@@ -106,20 +107,35 @@ def _cooldown(job: Job) -> None:
         time.sleep(min(1, left))
 
 
+def _already_here(job: Job, video_id: str) -> bool:
+    """Whether the board has the song, from another profile for instance: it joins the library without a download."""
+    track = shares.add_track("yt-" + video_id, job.profile) if video_id else None
+    if track:
+        job.label = track["title"]
+    return track is not None
+
+
+def _process(job: Job, url: str) -> None:
+    if _already_here(job, search.video_id(url)):
+        return
+    _cooldown(job)
+    job.status, job.message = JobStatus.RUNNING, "Starting…"
+    media.foreground_busy.set()
+    try:
+        download(job, url)
+    finally:
+        media.foreground_busy.clear()
+        _last_end[0] = time.time()
+
+
 def run_forever() -> None:
     while True:
         job, url = _queue.get()
-        _cooldown(job)
-        job.status, job.message = JobStatus.RUNNING, "Starting…"
-        media.foreground_busy.set()
         try:
-            download(job, url)
+            _process(job, url)
             job.status, job.message, job.progress = JobStatus.DONE, "Added to the library", 100
         except Exception as e:  # noqa: BLE001 (a failure ends this download only, and the page shows why)
             job.status, job.message = JobStatus.ERROR, str(e)
-        finally:
-            media.foreground_busy.clear()
-            _last_end[0] = time.time()
 
 
 def _with_worker(dl: Download, runtime: str) -> JsonObject:
@@ -249,10 +265,13 @@ def download(job: Job, url: str) -> None:
     dl = Download(job, url, tempfile.mkdtemp(prefix=TMP_PREFIX, dir=CFG["library_dir"]))
     try:
         meta = _fetch(dl)
+        # a link that did not show its video id
+        if _already_here(job, meta["id"]):
+            return
         name = "yt-" + meta["id"]
         audio, cover = _move_files(dl.folder, meta["id"], name)
         fields = _describe(meta, name, cover, job)
-        tracks.add(_track(meta, url, audio, fields))
+        tracks.add(_track(meta, url, audio, fields), job.profile)
         artists.fetch_photo(fields["artist"], fields["artist_id"])
     finally:
         shutil.rmtree(dl.folder, ignore_errors=True)

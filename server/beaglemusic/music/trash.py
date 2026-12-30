@@ -12,7 +12,7 @@ from ..core.config import library_path
 from ..core.errors import NotFound
 from ..core.types import JsonObject
 from ..core.units import DAY_S
-from . import library
+from . import library, shares
 
 KEEP_DAYS = 7
 ID_RE = re.compile(r"^\d{13}-[a-z0-9_-]{1,60}$")
@@ -43,12 +43,12 @@ def put(track: JsonObject, index: int, playlists: list[tuple[str, int]]) -> str:
     return entry_id
 
 
-def entries() -> list[JsonObject]:
-    """Newest first, for the page."""
+def entries(pid: str) -> list[JsonObject]:
+    """The songs a profile deleted, newest first, for the page."""
     out = []
     for entry_id in reversed(_ids()):
         d = storage.read_json(_path(entry_id, "track.json"), None)
-        if d:
+        if d and shares.belongs(d["track"], pid):
             left = _deleted_at(entry_id) + KEEP_DAYS * DAY_S - time.time()
             t = d["track"]
             out.append(
@@ -62,15 +62,16 @@ def entries() -> list[JsonObject]:
     return out
 
 
-def restore(entry_id: str) -> JsonObject:
-    """Put a track back where it was, in the library and in its playlists."""
+def restore(entry_id: str, pid: str) -> JsonObject:
+    """Put a track back where it was, in the library of the profile that deleted it and in its playlists."""
     if not ID_RE.match(entry_id):
         raise NotFound("This song is no longer in the trash.")
     with library.editing() as lib:
         d = storage.read_json(_path(entry_id, "track.json"), None)
-        if not d:
+        if not d or not shares.belongs(d["track"], pid):
             raise NotFound("This song is no longer in the trash.")
         track = d["track"]
+        shares.give(track, pid)
         if any(t.get("id") == track["id"] for t in lib["tracks"]):
             raise ValueError("This song is already in the library.")
         for key in ("file", "cover"):

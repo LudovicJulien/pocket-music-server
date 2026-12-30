@@ -419,8 +419,9 @@ class AppTest:
         self.page.locator(".mdl-box .btn.pri").click()
         self.page.wait_for_function("() => document.body.innerText.includes('Road trip')", timeout=5000)
         self.assertEqual(self.page.locator("input[type=password]").count(), 0)
-        pid = next(p["id"] for p in shared.board.fetch("GET", "library.json")["playlists"] if p["name"] == "Road trip")
-        shared.board.api("POST", "playlists", {"action": "delete", "id": pid})
+        made = next(p for p in shared.board.fetch("GET", "library.json")["playlists"] if p["name"] == "Road trip")
+        owner = next(iter(made["owners"]))
+        shared.board.api("POST", "playlists?profile=" + owner, {"action": "delete", "id": made["id"]})
 
     def choose_in_song_menu(self, label):
         self.page.locator("#view .row .more").first.click()
@@ -663,6 +664,73 @@ class AppTest:
         self.page.evaluate("location.hash = '#add'")
         self.page.wait_for_selector("#ysq")
         self.wait_idle()
+
+    def open_as_new_profile(self, name):
+        """A second listener, on the same phone, whose library is empty. The profile goes at the end of the test."""
+        made = shared.board.api("POST", "profiles", {"action": "create", "name": name, "color": "#0a84ff"})["profile"]
+        self.addCleanup(shared.board.api, "POST", "profiles", {"action": "delete", "id": made["id"]})
+        self.page.evaluate("p => localStorage.setItem('bm_me', JSON.stringify(p))", made)
+        self.page.goto(shared.board.url + "#home")
+        self.page.reload()
+        self.page.wait_for_selector("#others .dc")
+        self.wait_idle()
+        return made
+
+    def test_a_new_profile_picks_from_the_songs_of_the_others(self):
+        self.open_as_new_profile("Second")
+        self.assertIn("Your library is empty", self.page.locator("#view").inner_text())
+        card = self.page.locator("#others .dc").first
+        title = card.locator(".n").inner_text()
+        self.assertIn(f"In {PROFILE}’s library", card.inner_text())
+        # the song of the board plays, not a clip from Deezer
+        card.locator(".dcv").click()
+        self.page.wait_for_selector("#others .dcv.playing")
+        self.page.wait_for_function("() => +document.querySelector('.dcv.playing').style.getPropertyValue('--p') > 0")
+        card.locator(".dadd").click()
+        self.toast_says("is in your library")
+        self.page.evaluate("location.hash = '#songs'")
+        self.page.wait_for_selector("#view .row")
+        self.assertEqual(self.page.locator("#view .row").count(), 1)
+        self.assertIn(title, self.page.locator("#view .row").text_content())
+        self.page.evaluate("location.hash = '#home'")
+        self.page.wait_for_selector("#others .dc")
+        self.assertNotIn(title, self.page.locator("#others .n").all_inner_texts())
+
+    def test_a_song_others_have_leaves_only_this_library(self):
+        self.open_as_new_profile("Third")
+        self.page.locator("#others .dadd").first.click()
+        self.toast_says("is in your library")
+        self.page.evaluate("location.hash = '#songs'")
+        self.page.wait_for_selector("#view .row")
+        self.page.locator("#view .row .more").first.click()
+        self.page.locator(".ctx [data-mi=del]").click()
+        self.assertIn("it stays on the board", self.page.locator(".mdl-box").inner_text())
+        self.page.locator(".mdl-box .btn.red").click()
+        self.toast_says("Tap to undo")
+        self.page.wait_for_selector("#view .row", state="detached")
+        self.assertEqual(len(shared.board.fetch("GET", "library.json")["tracks"]), 8)
+        self.page.locator("#toast").click()
+        self.page.wait_for_selector("#view .row")
+
+    def test_deleting_the_last_song_of_an_album_goes_back(self):
+        self.page.locator("a.card", has_text="Single A").click()
+        self.page.wait_for_selector("#view .dh")
+        self.wait_idle()
+        self.page.locator("#view .row .more").first.click()
+        self.page.locator(".ctx [data-mi=del]").click()
+        self.page.locator(".mdl-box .btn.red").click()
+        self.at("#albums")
+        self.assertEqual(self.page.locator("a.card", has_text="Single A").count(), 0)
+        self.page.locator("#toast").click()
+        self.page.wait_for_selector("a.card:has-text('Single A')")
+
+    def test_changing_profile_keeps_the_downloads_of_the_other(self):
+        self.open_album()
+        self.choose_in_song_menu("Download")
+        self.page.wait_for_selector("#view .row.dl")
+        self.open_as_new_profile("Fourth")
+        self.page.wait_for_timeout(500)
+        self.assertEqual(self.kept_songs(), 1)
 
     def test_a_song_found_on_youtube_is_added(self):
         self.open_add_page()

@@ -1,6 +1,7 @@
 /* Songs, albums and playlists kept on the phone, to listen without the board (sw.js answers from them).
    bm_off maps each kept song to the file it was downloaded from, and bm_offs to its size in bytes. bm_offc lists
-   what was asked for, so that songs added later to an album or a playlist come too. The browser only offers caches
+   what each profile asked for on this phone, so that songs added later to an album or a playlist come too, and that
+   changing profile removes nothing. The browser only offers caches
    to a secure page: HTTPS, or localhost. */
 const CAN_KEEP_OFFLINE = 'caches' in window && isSecureContext && 'serviceWorker' in navigator;
 const OFFLINE_CACHE = 'bm-music';
@@ -9,7 +10,8 @@ const DOWNLOAD_TRIES = 3,
   OFFLINE_JOBS_SHOWN = 5,
   BYTES_PER_MB = 1048576;
 let offlineFiles = store.get('bm_off', {}),
-  offlineCollections = store.get('bm_offc', []),
+  offlineLists = store.get('bm_offc', {}),
+  offlineCollections = [],
   offlineSizes = store.get('bm_offs', {}),
   offlineJobs = [],
   offlineBusy = false,
@@ -22,24 +24,31 @@ icons.dl = strokeIcon('<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>');
 const absoluteUrl = p => new URL(p, location.href).href;
 function saveOffline() {
   store.set('bm_off', offlineFiles);
-  store.set('bm_offc', offlineCollections);
+  offlineLists[profile.id] = offlineCollections;
+  store.set('bm_offc', offlineLists);
   store.set('bm_offs', offlineSizes);
+}
+
+/* what the current profile asked for; a list from before libraries were separate is its own */
+function openOfflineList() {
+  if (Array.isArray(offlineLists)) offlineLists = { [profile.id]: offlineLists };
+  offlineCollections = offlineLists[profile.id] || [];
 }
 
 /* 'song:<id>', 'album:<key>' or 'playlist:<id>' */
 const songKey = track => 'song:' + track.id;
-function offlineTracks(key) {
+function offlineTracks(key, library = { tracks, playlists, byId }) {
   const i = key.indexOf(':'),
     kind = key.slice(0, i),
     id = key.slice(i + 1);
-  if (kind === 'song') return byId.has(id) ? [byId.get(id)] : null;
+  if (kind === 'song') return library.byId.has(id) ? [library.byId.get(id)] : null;
   if (kind === 'album') {
-    const a = albumsOf(tracks).find(x => x.key === id);
+    const a = albumsOf(library.tracks).find(x => x.key === id);
     return a ? a.tracks : null;
   }
   if (kind === 'playlist') {
-    const p = playlists.find(x => x.id === id);
-    return p ? playlistTracks(p) : null;
+    const p = library.playlists.find(x => x.id === id);
+    return p ? p.tracks.map(t => library.byId.get(t)).filter(Boolean) : null;
   }
   return null;
 }
@@ -213,10 +222,16 @@ async function runOfflineJobs(asked) {
 
 /* songs wanted by what is kept, fetched again when the board renamed their file */
 function syncOffline(asked) {
-  if (!CAN_KEEP_OFFLINE) return;
-  offlineCollections = offlineCollections.filter(k => offlineTracks(k));
+  /* the library may arrive before the profile is chosen */
+  if (!CAN_KEEP_OFFLINE || !profile || profile.id === 'local') return;
   const want = new Map();
-  offlineCollections.forEach(k => offlineTracks(k).forEach(t => want.set(t.id, t)));
+  offlineLists[profile.id] = offlineCollections;
+  for (const [pid, keys] of Object.entries(offlineLists)) {
+    const library = libraryOf(pid);
+    offlineLists[pid] = keys.filter(k => offlineTracks(k, library));
+    offlineLists[pid].forEach(k => offlineTracks(k, library).forEach(t => want.set(t.id, t)));
+  }
+  offlineCollections = offlineLists[profile.id];
   const gone = Object.keys(offlineFiles).filter(id => !want.has(id));
   const goneUrls = gone.map(id => absoluteUrl(offlineFiles[id]));
   gone.forEach(id => {
@@ -289,6 +304,7 @@ async function clearOffline() {
   });
   if (!ok) return;
   offlineCollections = [];
+  offlineLists = {};
   offlineFiles = {};
   offlineSizes = {};
   offlineJobs = [];

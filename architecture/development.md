@@ -27,6 +27,7 @@ server/beaglemusic/
   music/          the library and its listeners
     library.py    library.json: cached reads, locked edits
     tracks.py     add, remove and edit tracks, Deezer covers
+    shares.py     whose library each song and playlist is in
     playlists.py  playlist operations
     profiles.py   profiles and their listening data
     artists.py    artist photos

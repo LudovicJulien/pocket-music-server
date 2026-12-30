@@ -105,7 +105,7 @@ function setEndless(v) {
 
 const PROFILE_COLORS = ['#ff0f33', '#ff9f0a', '#ffd60a', '#30d158', '#40c8e0', '#0a84ff', '#bf5af2', '#ff6482'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let profiles = [],
+let profiles = store.get('bm_profiles', []),
   profile = null,
   listening = { favs: [], plays: {}, hist: [], resume: null, yr: {}, ts: 0 },
   pushTimer = 0,
@@ -221,6 +221,7 @@ async function loadProfiles() {
     const r = await fetch('api/profiles', { cache: 'no-store' });
     if (!r.ok) return false;
     profiles = (await r.json()).profiles || [];
+    store.set('bm_profiles', profiles);
     return true;
   } catch (e) {
     return false;

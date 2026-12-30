@@ -264,6 +264,26 @@ const trackCard = (track, ctx, sub) =>
 
 const discoveryCard = (track, i) =>
   `<div class="card dc"><button type="button" class="dcv" data-dpv="${i}" aria-pressed="false" aria-label="Preview ${escapeHtml(track.title)}">${coverHtml(track)}<span class="dpl">${icons.play}</span></button><div class="n">${escapeHtml(track.title)}</div><div class="s">${escapeHtml(track.artist)}</div><div class="s why">${escapeHtml(track.why || '')}</div><button type="button" class="btn pri dadd" data-dadd="${i}" ${track.inlib ? 'disabled' : ''}>${track.inlib ? 'Already added' : icons.plus + 'Add'}</button></div>`;
+/* Songs that only other profiles have, the latest added first: suggestions that are already on the board */
+const OTHERS_SHOWN = 20;
+let othersSongs = [];
+function songsOfOthers() {
+  const addedAt = t => Math.max(0, ...Object.values(t.owners));
+  return board.tracks
+    .filter(t => !byId.has(t.id))
+    .reverse()
+    .sort((a, b) => addedAt(b) - addedAt(a))
+    .slice(0, OTHERS_SHOWN);
+}
+function ownerNames(track) {
+  const names = profiles.filter(p => p.id in track.owners).map(p => p.name);
+  return names.length ? `In ${names.join(' and ')}’s library` : 'On the board';
+}
+function othersShelf() {
+  othersSongs = songsOfOthers().map(t => ({ ...t, why: ownerNames(t) }));
+  if (!othersSongs.length) return '';
+  return `<section id="others"><h2 class="sec">From other profiles</h2><p class="sub" style="margin:-6px 0 12px">Tap a cover to listen, or “Add” to put the song in your library. It is already on the board: nothing to download.</p><div class="shelf">${othersSongs.map(discoveryCard).join('')}</div></section>`;
+}
 let discoveries = null,
   discoveryTimer = 0;
 /* the board answers with what it has and may still be searching: ask again until it is done */
@@ -361,7 +381,7 @@ function homeData() {
 const LIBRARY_RECENT = 20;
 const PAGES = {
   home() {
-    if (!tracks.length) return installHint() + profileCard() + emptyLibrary();
+    if (!tracks.length) return installHint() + profileCard() + emptyLibrary() + othersShelf();
     const rec = tracks.slice().reverse(),
       h = rec[0],
       hd = homeData();
@@ -371,6 +391,7 @@ const PAGES = {
   <div id="disc"></div>
   ${shelf('Recently played', 'recent', hd.recent)}
   ${shelf('Most played', 'top', hd.top, t => `${playCounts[t.id].n} play${playCounts[t.id].n === 1 ? '' : 's'}`)}
+  ${othersShelf()}
   ${shelf('Rediscover', 'red', hd.red, t => {
     const p = playCounts[t.id];
     return p ? `Not played for ${Math.max(14, Math.round((Date.now() - p.last) / 864e5))} days` : 'Never played';
@@ -592,7 +613,7 @@ async function loadHealth() {
 const formatSpace = mb =>
   mb >= 1024 ? (mb / 1024).toLocaleString('en-CA', { maximumFractionDigits: 1 }) + ' GB' : Math.round(mb) + ' MB';
 const freeSpaceText = s =>
-  `${formatSpace(s.free_mb)} free on the board · ${s.tracks} song${s.tracks === 1 ? '' : 's'} in the library`;
+  `${formatSpace(s.free_mb)} free on the board · ${s.tracks} song${s.tracks === 1 ? '' : 's'} on the board`;
 async function initAdd() {
   let msg;
   try {
@@ -662,15 +683,19 @@ function showLink(link) {
     return;
   }
   const id = (link.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/)([\w-]{11})/) || [])[1],
-    cover = id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '';
+    video = { title: link, cover: id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : '' },
+    song = board.byId.get('yt-' + id),
+    inlib = !!song && byId.has(song.id),
+    name = song ? song.title : 'YouTube link',
+    note = song ? videoState({ inlib, track: song.id }) : link.replace('https://', '');
   showResults(
-    `<div class="yl">${coverHtml({ title: link, cover })}<div class="yl-t"><b>YouTube link</b><span>${escapeHtml(link.replace('https://', ''))}</span></div><button type="button" class="btn pri" data-addlink ${canDownload() ? '' : 'disabled'}>${icons.plus}Add to library</button></div>`,
+    `<div class="yl">${coverHtml(song || video)}<div class="yl-t"><b>${escapeHtml(name)}</b><span>${escapeHtml(note)}</span></div><button type="button" class="btn pri" data-addlink ${canAdd({ inlib, track: song }) ? '' : 'disabled'}>${icons.plus}Add to library</button></div>`,
   );
 }
 async function addLink(link) {
   const button = $('[data-addlink]');
   if (!button || button.disabled) return;
-  if (await queueDownload(button, { url: link, title: 'YouTube link' })) {
+  if (await addSong(button, { url: link, title: 'YouTube link' })) {
     clearSearchBox();
     pollJobs();
   }
@@ -774,8 +799,15 @@ function initSuggestions() {
     }
   });
 }
+const videoState = video =>
+  video.inlib
+    ? 'In your library'
+    : video.track
+      ? 'Already on the board, nothing to download'
+      : formatTime(video.duration);
+const canAdd = video => !video.inlib && (!!video.track || canDownload());
 const videoRow = (video, i) =>
-  `<div class="yr"><button type="button" class="dcv" data-dpv="${i}" aria-pressed="false" aria-label="Preview ${escapeHtml(video.title)}">${coverHtml(video)}<span class="dpl">${icons.play}</span></button><div class="yr-t"><b>${escapeHtml(video.title)}</b><span>${escapeHtml(video.artist)} · ${video.inlib ? 'In your library' : formatTime(video.duration)}</span></div><button type="button" class="yadd" data-addy="${i}" aria-label="${video.inlib ? 'Already in your library' : `Add ${escapeHtml(video.title)}`}" ${canDownload() && !video.inlib ? '' : 'disabled'}>${video.inlib ? icons.check : icons.plus}</button></div>`;
+  `<div class="yr"><button type="button" class="dcv" data-dpv="${i}" aria-pressed="false" aria-label="Preview ${escapeHtml(video.title)}">${coverHtml(video)}<span class="dpl">${icons.play}</span></button><div class="yr-t"><b>${escapeHtml(video.title)}</b><span>${escapeHtml(video.artist)} · ${videoState(video)}</span></div><button type="button" class="yadd" data-addy="${i}" aria-label="${video.inlib ? 'Already in your library' : `Add ${escapeHtml(video.title)}`}" ${canAdd(video) ? '' : 'disabled'}>${video.inlib ? icons.check : icons.plus}</button></div>`;
 async function searchYoutube() {
   const field = $('#ysq'),
     q = field.value.trim();
@@ -788,7 +820,7 @@ async function searchYoutube() {
   let html,
     videos = [];
   try {
-    videos = (await api('search?q=' + encodeURIComponent(q))).results;
+    videos = (await api(ofProfile('search?q=' + encodeURIComponent(q)))).results;
     html = videos.length
       ? videos.map(videoRow).join('')
       : '<p class="note">No videos found. Try another word, or a genre (“chill”, “piano”).</p>';

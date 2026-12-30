@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from ..core import config, net, storage
 from ..core.types import JsonObject
 from ..core.units import HOUR_S
-from ..music import library, profiles
+from ..music import library, profiles, shares
 from . import metadata, search
 
 REFRESH_AFTER_S = 6 * HOUR_S
@@ -75,8 +75,8 @@ def _cache() -> JsonObject:
     return _state["cache"]
 
 
-def _newest() -> str:
-    tracks = library.tracks()
+def _newest(pid: str) -> str:
+    tracks = shares.tracks_of(pid)
     return tracks[-1]["id"] if tracks else ""
 
 
@@ -101,8 +101,8 @@ def _track_weights(data: JsonObject) -> dict[str, float]:
 
 
 def taste(pid: str) -> tuple[dict[str, float], dict[str, JsonObject]]:
-    """Weight per artist from the profile's plays (halved every 60 days) and favourites, and the tracks by id."""
-    by_id = {t["id"]: t for t in library.tracks()}
+    """Weight per artist from the profile's plays (halved every 60 days) and favourites, and its tracks by id."""
+    by_id = {t["id"]: t for t in shares.tracks_of(pid)}
     per_artist: dict[str, float] = {}
     for tid, w in _track_weights(profiles.get_data(pid)).items():
         artist = by_id.get(tid, {}).get("artist", "")
@@ -147,11 +147,11 @@ def related_artists(names: list[str], exclude: set[str]) -> list[tuple[str, str]
 
 
 class Owned:
-    """What the library has, to leave out of the suggestions: the same video, or the same song from another one."""
+    """What the board has, in any library, to leave out of the suggestions: the same video, or the same song from
+    another one. The page suggests the songs of the other profiles on its own."""
 
-    def __init__(self, by_id: dict[str, JsonObject]) -> None:
-        tracks = by_id.values()
-        self.ids = set(by_id)
+    def __init__(self, tracks: list[JsonObject]) -> None:
+        self.ids = {t.get("id") for t in tracks}
         self.urls = {t.get("url") for t in tracks}
         self.keys = {(t.get("title", "").lower(), t.get("artist", "").lower()) for t in tracks}
         self.songs = {metadata.song_core(t.get("title")) for t in tracks} - {""}
@@ -276,7 +276,7 @@ def compute(pid: str) -> JsonObject:
         th.join(SEARCH_WAIT_S)
     rows.update(more_rows)
 
-    owned, picker = Owned(by_id), Picker()
+    owned, picker = Owned(library.tracks()), Picker()
     new_cands = _best_of(fresh, rows, owned)
     artist_of = {vid: seed.artist for seed in fresh for vid in candidates(seed, rows.get(seed.artist) or [], owned)}
     new = picker.pick(new_cands, NEW_ARTIST_SLOTS, PER_NEW_ARTIST, key=lambda v: artist_of[v["id"]])
@@ -288,7 +288,7 @@ def compute(pid: str) -> JsonObject:
 
 def _refresh(pid: str) -> None:
     try:
-        newest = _newest()
+        newest = _newest(pid)
         res = compute(pid)
         old = _cache().get(pid)
         if old and not res["results"]:
@@ -301,10 +301,9 @@ def _refresh(pid: str) -> None:
 
 def for_profile(pid: str, force: bool = False) -> JsonObject:
     """The cached suggestions, right away. They are recomputed in the background when too old (sooner when a
-    track was added since) or with force; "refreshing" then tells the page to ask again.
-    Returns a copy: the caller marks owned results in place."""
+    track was added since) or with force; "refreshing" then tells the page to ask again."""
     profiles.get_data(pid)
-    newest = _newest()
+    newest = _newest(pid)
     with _state["lock"]:
         hit = _cache().get(pid)
         max_age = REFRESH_AFTER_S if hit and hit[2:] == [newest] else REFRESH_AFTER_ADD_S

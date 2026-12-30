@@ -412,12 +412,35 @@ function tintFor(track) {
   });
 }
 
-let libraryJson = '';
+let libraryJson = '',
+  /* every song and playlist of the board, whoever has them: tracks, playlists and byId only hold the profile's own */
+  board = { tracks: [], playlists: [], byId: new Map() };
+/* "owners" maps each profile that has a song or a playlist to when it was added. The board fills it in when it starts:
+   without it, or without profiles, everything is everyone's. */
+const belongsTo = (item, pid) => !item.owners || pid === 'local' || pid in item.owners;
+/* a profile's part of the board, the latest added songs last */
+function libraryOf(pid) {
+  const addedAt = t => (t.owners || {})[pid] || 0,
+    own = board.tracks.filter(t => belongsTo(t, pid)).sort((a, b) => addedAt(a) - addedAt(b));
+  return {
+    tracks: own,
+    playlists: board.playlists.filter(p => belongsTo(p, pid)),
+    byId: new Map(own.map(t => [t.id, t])),
+  };
+}
 function setLibrary(d) {
-  tracks = (d.tracks || []).filter(track => track && track.id && track.file);
+  const all = (d.tracks || []).filter(track => track && track.id && track.file);
+  board = {
+    tracks: all,
+    playlists: Array.isArray(d.playlists) ? d.playlists.filter(playlist => playlist && playlist.id) : [],
+    byId: new Map(all.map(t => [t.id, t])),
+  };
   artistImg = d.artists || {};
-  playlists = Array.isArray(d.playlists) ? d.playlists.filter(playlist => playlist && playlist.id) : [];
-  byId = new Map(tracks.map(t => [t.id, t]));
+  openLibrary();
+}
+/* shows the library of the current profile */
+function openLibrary() {
+  ({ tracks, playlists, byId } = libraryOf(profile ? profile.id : 'local'));
   const total = tracks.reduce((a, track) => a + (track.duration || 0), 0);
   $('#foot').textContent = tracks.length
     ? `${tracks.length} song${tracks.length === 1 ? '' : 's'} · ${Math.round(total / 60)} min`
@@ -443,6 +466,8 @@ async function loadLibrary() {
     return false;
   }
 }
+/* the address of a request about the current profile's library */
+const ofProfile = path => `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile.id)}`;
 async function api(p, o) {
   o = o || {};
   const h = Object.assign({}, o.headers || {});

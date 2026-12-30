@@ -4,24 +4,31 @@ import urllib.parse
 
 from ..core import net, storage
 from ..core.types import JsonObject
-from . import artists, library, trash
+from . import artists, library, shares, trash
 
 EDITABLE_FIELDS = {"title": 200, "artist": 120, "album": 200}
 DEEZER_HOSTS = ("dzcdn.net", "deezer.com")
 
 
-def add(entry: JsonObject) -> None:
+def add(entry: JsonObject, pid: str) -> None:
+    """Add a downloaded song to the board, in the library of the profile that asked for it."""
+    shares.give(entry, pid)
     with library.editing() as d:
         d["tracks"] = [t for t in d["tracks"] if t.get("id") != entry["id"]] + [entry]
 
 
-def remove(track_id: str) -> str | None:
-    """Move a track to the trash; returns its trash id, or None if there is no such track."""
+def remove(track_id: str, pid: str) -> str | None:
+    """Take a song out of a profile's library. The last profile to have it sends it to the trash: returns its trash id
+    then, or None while others keep the song."""
     with library.editing() as d:
-        index = next((i for i, t in enumerate(d["tracks"]) if t.get("id") == track_id), None)
-        if index is None:
+        track = shares.require(d["tracks"], track_id, pid, "Song not found.")
+        owners = track.get("owners")
+        if shares.take(track, pid):
             return None
-        track = d["tracks"].pop(index)
+        # the trash tells whose song it was
+        track["owners"] = owners or {pid: 0}
+        index = d["tracks"].index(track)
+        d["tracks"].remove(track)
         positions = []
         for pl in d.get("playlists", []):
             if track_id in pl.get("tracks", []):

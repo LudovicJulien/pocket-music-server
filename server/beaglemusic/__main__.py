@@ -8,7 +8,7 @@ from typing import Any
 
 from . import api
 from .core import config, watchdog
-from .music import artists, library, profiles
+from .music import artists, library, profiles, shares
 from .system import backups, media
 from .youtube import downloads, ytdlp
 
@@ -27,6 +27,7 @@ def main() -> None:
         os.makedirs(config.library_path(folder), exist_ok=True)
     library.ensure_exists()
     backups.restore_if_corrupt()
+    shares.claim([p["id"] for p in profiles.all_profiles()])
     missing = artists.forget_missing()
     if missing:
         print("Artist photos missing on disk, forgotten: " + ", ".join(missing), flush=True)

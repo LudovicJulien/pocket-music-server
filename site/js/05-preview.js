@@ -1,7 +1,7 @@
-/* The 30-second clips of "For you", played on their card. The clip has an audio element of its own: the song of the
-   player pauses meanwhile, and neither the queue nor the play counts change. */
+/* What plays on the card of a suggestion before it is added: a 30-second clip, or the whole song when the board has it
+   for another profile. It has an audio element of its own: the song of the player pauses meanwhile, and neither the queue nor the play counts change. */
 const previewAudio = new Audio();
-let activePreview = null /* { button, request, url }: url is empty until the clip has arrived */,
+let activePreview = null /* { button, request, url }: url is empty until there is something to play */,
   songAwaitsPreview = false;
 
 function markPreview(button, state) {
@@ -31,16 +31,20 @@ function yieldToSong() {
   songAwaitsPreview = false;
   closePreview();
 }
-/* null when Deezer does not have the song */
-async function fetchClip(track, signal) {
+/* Search results name the song the board has in "track"; the songs of the other profiles are the board's own. */
+const songOnBoard = track => board.byId.get(track.track || track.id);
+/* the address of what to play, null when Deezer does not have the song */
+async function previewUrl(track, signal) {
+  const song = songOnBoard(track);
+  if (song) return song.file;
   const query = new URLSearchParams({ title: track.title, channel: track.artist, duration: track.duration });
   const answer = await fetch('api/preview?' + query, { signal });
   if (answer.status === 404) return null;
   if (!answer.ok) throw new Error('Error ' + answer.status);
-  return answer.blob();
+  return URL.createObjectURL(await answer.blob());
 }
-function playClip(clip) {
-  activePreview.url = previewAudio.src = URL.createObjectURL(clip);
+function playPreview(url) {
+  activePreview.url = previewAudio.src = url;
   bestEffort(() => (previewAudio.volume = volume));
   if (!audio.paused) {
     songAwaitsPreview = true;
@@ -67,9 +71,9 @@ async function togglePreview(button, track) {
   const current = (activePreview = { button, request: new AbortController(), url: '' });
   markPreview(button, 'loading');
   try {
-    const clip = await fetchClip(track, current.request.signal);
+    const url = await previewUrl(track, current.request.signal);
     if (activePreview !== current) return;
-    if (clip) return await playClip(clip);
+    if (url) return await playPreview(url);
     stopPreview();
     offerYoutube(button, track);
   } catch {

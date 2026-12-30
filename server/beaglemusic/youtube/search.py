@@ -13,7 +13,7 @@ from ..core import net
 from ..core.config import CFG
 from ..core.types import JsonObject
 from ..core.units import HOUR_S
-from ..music import library
+from ..music import library, shares
 from . import metadata, ytdlp
 
 API_DEFAULT = "https://www.googleapis.com/youtube/v3"
@@ -192,11 +192,29 @@ def youtube_background(term: str, n: int) -> list[JsonObject]:
         return _search(term, n)
 
 
-def mark_owned(results: list[JsonObject]) -> list[JsonObject]:
-    owned = {t.get("url") for t in library.tracks()} | {t.get("id") for t in library.tracks()}
-    for r in results:
-        r["inlib"] = r.get("url") in owned or "yt-" + r["id"] in owned
-    return results
+def video_id(url: str) -> str:
+    """The id in a link to a YouTube video, or ""."""
+    link = urllib.parse.urlparse(url)
+    parts = link.path.strip("/").split("/")
+    in_path = (link.hostname or "").lower() == "youtu.be" or parts[0] in ("shorts", "live", "embed")
+    found = parts[-1] if in_path else (urllib.parse.parse_qs(link.query).get("v") or [""])[0]
+    return found if VIDEO_ID_RE.match(found) else ""
+
+
+def mark_owned(results: list[JsonObject], pid: str) -> list[JsonObject]:
+    """Copies of the results that say which are in the profile's library (inlib), and the id of the song for those the
+    board already has (track)."""
+    known = {key: t for t in library.tracks() for key in (t.get("url"), t.get("id")) if key}
+
+    def mark(result: JsonObject) -> JsonObject:
+        track = known.get("yt-" + result["id"]) or known.get(result.get("url"))
+        return dict(
+            result,
+            inlib=track is not None and shares.belongs(track, pid),
+            track=track["id"] if track else "",
+        )
+
+    return [mark(r) for r in results]
 
 
 def suggestions(term: str) -> list[str]:

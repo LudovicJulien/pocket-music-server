@@ -14,7 +14,7 @@ async function profileModal(p) {
           title: 'Edit profile',
           html:
             profileForm(p) +
-            `<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history and stats.</p>`,
+            `<p class="note" style="margin-top:14px">Deleting a profile also erases its favourites, history, stats and playlists. Its songs stay on the board for the other profiles.</p>`,
           actions: [
             { label: 'Cancel', cancel: true },
             { label: 'Delete', cls: 'red', kind: 'del' },

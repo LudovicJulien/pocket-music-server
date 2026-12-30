@@ -16,7 +16,7 @@ from .core.errors import NoSpace, NotFound, QueueFull
 from .core.net import FETCH_ERRORS, IMAGE_MAX_BYTES
 from .core.types import JsonObject
 from .core.units import MB
-from .music import artists, library, playlists, profiles, tracks, trash
+from .music import artists, library, playlists, profiles, shares, tracks, trash
 from .system import health, pageerrors
 from .youtube import discover, downloads, metadata, preview, search, ytdlp
 
@@ -135,6 +135,13 @@ class Request:
         trash.need_space()
         return data, ext
 
+    def profile(self) -> str:
+        """The profile whose library the request is about."""
+        pid = self.arg("profile")
+        if not profiles.exists(pid):
+            raise NotFound("Profile not found.")
+        return pid
+
     def artist(self) -> str:
         name = self.arg("name").strip()
         return name if 0 < len(name) <= NAME_MAX else ""
@@ -190,7 +197,7 @@ def get_search(req: Request) -> Answer:
     if not term:
         raise ValueError("Empty search.")
     try:
-        return {"results": search.mark_owned(search.youtube(term))}
+        return {"results": search.mark_owned(search.youtube(term), req.arg("profile"))}
     except search.SEARCH_ERRORS as e:
         raise HttpError(502, f"YouTube search failed: {e}") from e
 
@@ -211,8 +218,7 @@ def get_discover(req: Request) -> Answer:
         d = discover.for_profile(req.arg("id"), force=req.arg("refresh") == "1")
     except search.SEARCH_ERRORS as e:
         raise HttpError(502, f"Could not get suggestions: {e}") from e
-    search.mark_owned(d["results"])
-    return d
+    return dict(d, results=search.mark_owned(d["results"], req.arg("id")))
 
 
 @route("GET", "/api/preview")
@@ -269,13 +275,23 @@ def post_profile_data(req: Request) -> Answer:
 
 @route("POST", "/api/add")
 def post_add(req: Request) -> Answer:
-    d = req.json()
+    """A song the board already has joins the library at once ("track" in the answer), whatever its source. Another one
+    is downloaded ("job")."""
+    d, pid = req.json(), req.profile()
+    if d.get("source") == "library":
+        track = shares.add_track(str(d.get("id", "")), pid)
+        if track is None:
+            raise NotFound("Song not found.")
+        return {"track": track}
     if d.get("source") != "youtube":
         raise ValueError("Unknown source.")
     url = str(d.get("url", "")).strip()
     if not downloads.is_youtube_url(url):
         raise ValueError("Paste a YouTube link (youtube.com or youtu.be).")
-    return 202, {"job": downloads.enqueue(url).id}
+    track = shares.add_track("yt-" + search.video_id(url), pid)
+    if track is not None:
+        return {"track": track}
+    return 202, {"job": downloads.enqueue(url, pid).id}
 
 
 @route("POST", "/api/track")
@@ -291,15 +307,12 @@ def post_track(req: Request) -> Answer:
 
 @route("DELETE", "/api/track")
 def delete_track(req: Request) -> Answer:
-    entry_id = tracks.remove(req.arg("id"))
-    if not entry_id:
-        raise NotFound("Song not found.")
-    return {"ok": True, "trash": entry_id}
+    return {"ok": True, "trash": tracks.remove(req.arg("id"), req.profile())}
 
 
 @route("GET", "/api/trash")
 def get_trash(req: Request) -> Answer:
-    return {"tracks": trash.entries()}
+    return {"tracks": trash.entries(req.profile())}
 
 
 @route("POST", "/api/trash")
@@ -307,12 +320,12 @@ def post_trash(req: Request) -> Answer:
     d = req.json()
     if d.get("action") != "restore":
         raise ValueError("Unknown action.")
-    return {"ok": True, "track": trash.restore(str(d.get("id", "")))}
+    return {"ok": True, "track": trash.restore(str(d.get("id", "")), req.profile())}
 
 
 @route("POST", "/api/playlists")
 def post_playlists(req: Request) -> Answer:
-    return playlists.apply(req.json())
+    return playlists.apply(req.json(), req.profile())
 
 
 @route("POST", "/api/playlist-image")

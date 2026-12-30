@@ -70,16 +70,24 @@ async function clearPageErrors() {
     toast(er.message);
   }
 }
-/* a YouTube video goes into the board's download queue */
-async function queueDownload(button, video, queued = 'Queued') {
+/* a song the board has joins the library at once, any other goes into its download queue */
+async function addSong(button, video, queued = 'Queued') {
   if (!video) return false;
   button.disabled = true;
   try {
-    await api('add', {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ source: 'youtube', url: video.url }),
-    });
+    const song = songOnBoard(video),
+      { track } = await api(ofProfile('add'), {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify(song ? { source: 'library', id: song.id } : { source: 'youtube', url: video.url }),
+      });
+    if (track) {
+      button.innerHTML = button.classList.contains('yadd') ? icons.check : 'Added';
+      button.setAttribute('aria-label', 'Added');
+      await loadLibrary();
+      toast(`“${track.title}” is in your library`);
+      return true;
+    }
     button.innerHTML = queued;
     button.setAttribute('aria-label', 'Queued');
     toast('Download started: ' + video.title);
@@ -90,8 +98,11 @@ async function queueDownload(button, video, queued = 'Queued') {
     return false;
   }
 }
-/* the video of a card or a row: a search result on the Add page, a suggestion on the home page */
-const shownVideo = (button, index) => (button.closest('#yres') ? $('#yres').results[+index] : discovery(index));
+/* the video of a card or a row: a search result on the Add page, a suggestion or another profile's song on the home page */
+function shownVideo(button, index) {
+  if (button.closest('#yres')) return $('#yres').results[+index];
+  return button.closest('#others') ? othersSongs[+index] : discovery(index);
+}
 const discovery = index => ((discoveries || {}).results || [])[+index];
 function shuffleAll(button) {
   const list = button.hasAttribute('data-all') ? tracks : listedTracks;
@@ -119,7 +130,7 @@ const findPlaylist = id => playlists.find(playlist => playlist.id === id);
 /* What a tap does, by the attribute of the element tapped or of one of its parents. The first match wins, so the
    buttons inside a row come before the row itself. */
 const TAP_ACTIONS = [
-  ['[data-back]', b => (historyDepth > 0 ? goBack() : goRoot('#' + b.dataset.back))],
+  ['[data-back]', b => closePage(b.dataset.back)],
   [
     '[data-discr]',
     b => {
@@ -175,8 +186,8 @@ const TAP_ACTIONS = [
   ['.row', b => byId.get(b.dataset.id) && playList(listedTracks, b.dataset.id)],
   ['[data-dpv]', b => togglePreview(b, shownVideo(b, b.dataset.dpv))],
   ['[data-dyt]', b => watchOnYoutube(shownVideo(b, b.dataset.dyt))],
-  ['[data-dadd]', b => queueDownload(b, discovery(b.dataset.dadd))],
-  ['[data-addy]', async b => (await queueDownload(b, shownVideo(b, b.dataset.addy), icons.check)) && pollJobs()],
+  ['[data-dadd]', b => addSong(b, shownVideo(b, b.dataset.dadd))],
+  ['[data-addy]', async b => (await addSong(b, shownVideo(b, b.dataset.addy), icons.check)) && pollJobs()],
   ['[data-addlink]', () => addLink(youtubeLink($('#ysq').value))],
   ['a[href^="#"]', openLink],
 ];

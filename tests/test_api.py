@@ -171,6 +171,11 @@ class Server:
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"{}")
 
+    def profile(self, name="Ana"):
+        """The end of an address for a request about the library of a new profile."""
+        answer = self.call("POST", "/api/profiles", {"action": "create", "name": name, "color": "#112233"})[1]
+        return "profile=" + answer["profile"]["id"]
+
     def library(self):
         with open(os.path.join(self.www, "library.json"), encoding="utf-8") as f:
             return json.load(f)
@@ -244,7 +249,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.call("DELETE", "/api/nope")[0], 404)
 
     def test_search_uses_api_and_marks_owned_tracks(self):
-        code, d = self.srv.call("GET", "/api/search?q=anything")
+        ana = self.srv.profile()
+        code, d = self.srv.call("GET", "/api/search?q=anything&" + ana)
         self.assertEqual(code, 200)
         by_id = {r["id"]: r for r in d["results"]}
         self.assertTrue(by_id["aaaaaaaaaaa"]["inlib"])
@@ -263,40 +269,44 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.call("GET", "/api/suggest?q=d")[1], {"suggestions": []})
 
     def test_add_validates_source_and_url(self):
+        ana = self.srv.profile()
         self.assertEqual(
-            self.srv.call("POST", "/api/add", {"source": "youtube", "url": "https://example.com/x"})[0], 400
+            self.srv.call("POST", "/api/add?" + ana, {"source": "youtube", "url": "https://example.com/x"})[0], 400
         )
-        self.assertEqual(self.srv.call("POST", "/api/add", {"source": "ftp", "url": "x"})[0], 400)
+        self.assertEqual(self.srv.call("POST", "/api/add?" + ana, {"source": "ftp", "url": "x"})[0], 400)
 
     def test_add_queues_a_job_and_caps_the_queue(self):
-        code, d = self.srv.call("POST", "/api/add", {"source": "youtube", "url": "https://youtu.be/aaaaaaaaaaa"})
+        ana = self.srv.profile()
+        code, d = self.srv.call("POST", "/api/add?" + ana, {"source": "youtube", "url": "https://youtu.be/ddddddddddd"})
         self.assertEqual(code, 202)
         jobs = self.srv.call("GET", "/api/jobs")[1]["jobs"]
         self.assertEqual(jobs[0]["id"], d["job"])
         codes = [
-            self.srv.call("POST", "/api/add", {"source": "youtube", "url": "https://youtu.be/bbbbbbbbbbb"})[0]
+            self.srv.call("POST", "/api/add?" + ana, {"source": "youtube", "url": "https://youtu.be/bbbbbbbbbbb"})[0]
             for _ in range(4)
         ]
         self.assertIn(429, codes)
 
     def test_delete_track_removes_files_and_playlist_entries(self):
-        _, pl = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"})
+        ana = self.srv.profile()
+        _, pl = self.srv.call("POST", "/api/playlists?" + ana, {"action": "create", "name": "Mix"})
         self.srv.call(
             "POST",
-            "/api/playlists",
+            "/api/playlists?" + ana,
             {"action": "add", "id": pl["playlist"]["id"], "track": "yt-aaaaaaaaaaa"},
         )
-        code, _ = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")
+        code, _ = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa&" + ana)
         self.assertEqual(code, 200)
         lib = self.srv.library()
         self.assertEqual([t["id"] for t in lib["tracks"]], ["yt-ccccccccccc"])
         self.assertEqual(lib["playlists"][0]["tracks"], [])
         self.assertFalse(os.path.exists(os.path.join(self.srv.www, "music", "yt-aaaaaaaaaaa.m4a")))
         self.assertFalse(os.path.exists(os.path.join(self.srv.www, "covers", "yt-aaaaaaaaaaa.jpg")))
-        self.assertEqual(self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")[0], 404)
+        self.assertEqual(self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa&" + ana)[0], 404)
 
     def test_library_is_written_compact(self):
-        self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")
+        ana = self.srv.profile()
+        self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa&" + ana)
         with open(os.path.join(self.srv.www, "library.json"), encoding="utf-8") as f:
             self.assertNotIn("\n", f.read().strip())
 
@@ -307,6 +317,79 @@ class ApiTest(unittest.TestCase):
         self.assertEqual((d["track"]["title"], d["track"]["album"]), ("Renamed", "LP"))
         self.assertEqual(self.srv.call("POST", "/api/track", {"id": "yt-ccccccccccc", "title": " "})[0], 400)
         self.assertEqual(self.srv.call("POST", "/api/track", {"id": "missing", "title": "x"})[0], 404)
+
+    def owned_by(self, profile):
+        """{song id: when it was added} of a profile's library."""
+        pid = profile.removeprefix("profile=")
+        return {t["id"]: t["owners"][pid] for t in self.srv.library()["tracks"] if pid in t["owners"]}
+
+    def test_each_profile_has_its_own_library(self):
+        ana = self.srv.profile()
+        # the first profile gets the songs that were there, the next ones start with none
+        self.assertEqual(self.owned_by(ana), {"yt-aaaaaaaaaaa": 0, "yt-ccccccccccc": 0})
+        ben = self.srv.profile("Ben")
+        self.assertEqual(self.owned_by(ben), {})
+        found = self.srv.call("GET", "/api/search?q=anything&" + ben)[1]["results"]
+        self.assertEqual(
+            {r["id"]: (r["inlib"], r["track"]) for r in found},
+            {"aaaaaaaaaaa": (False, "yt-aaaaaaaaaaa"), "bbbbbbbbbbb": (False, "")},
+        )
+
+    def test_a_song_on_the_board_is_added_without_a_download(self):
+        self.srv.profile()
+        ben = self.srv.profile("Ben")
+        by_link = {"source": "youtube", "url": "https://www.youtube.com/watch?v=aaaaaaaaaaa&t=3"}
+        by_id = {"source": "library", "id": "yt-ccccccccccc"}
+        for body in (by_link, by_id, by_id):
+            code, d = self.srv.call("POST", "/api/add?" + ben, body)
+            self.assertEqual((code, list(d)), (200, ["track"]))
+        self.assertEqual(self.srv.call("GET", "/api/jobs")[1]["jobs"], [])
+        self.assertEqual(len(self.srv.library()["tracks"]), 2)
+        self.assertGreater(min(self.owned_by(ben).values()), 0)
+        self.assertEqual(self.srv.call("POST", "/api/add?" + ben, {"source": "library", "id": "x"})[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/add?profile=00000000", by_id)[0], 404)
+
+    def test_a_song_is_deleted_from_the_board_by_the_last_profile_to_have_it(self):
+        ana, ben = self.srv.profile(), self.srv.profile("Ben")
+        song, file = "/api/track?id=yt-aaaaaaaaaaa&", os.path.join(self.srv.www, "music", "yt-aaaaaaaaaaa.m4a")
+        self.assertEqual(self.srv.call("DELETE", song + ben)[0], 404)
+        self.srv.call("POST", "/api/add?" + ben, {"source": "library", "id": "yt-aaaaaaaaaaa"})
+        self.assertIsNone(self.srv.call("DELETE", song + ana)[1]["trash"])
+        self.assertTrue(os.path.exists(file))
+        self.assertEqual(list(self.owned_by(ben)), ["yt-aaaaaaaaaaa"])
+        entry = self.srv.call("DELETE", song + ben)[1]["trash"]
+        self.assertFalse(os.path.exists(file))
+        # the trash is each profile's own
+        self.assertEqual(self.srv.call("GET", "/api/trash?" + ana)[1]["tracks"], [])
+        restore = {"action": "restore", "id": entry}
+        self.assertEqual(self.srv.call("POST", "/api/trash?" + ana, restore)[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/trash?" + ben, restore)[0], 200)
+        self.assertEqual(list(self.owned_by(ben)), ["yt-aaaaaaaaaaa"])
+
+    def test_playlists_belong_to_the_profile_that_made_them(self):
+        ana, ben = self.srv.profile(), self.srv.profile("Ben")
+        made = self.srv.call("POST", "/api/playlists?" + ana, {"action": "create", "name": "Mix"})[1]["playlist"]
+        for action in ("update", "delete"):
+            body = {"action": action, "id": made["id"], "name": "Mine"}
+            self.assertEqual(self.srv.call("POST", "/api/playlists?" + ben, body)[0], 404)
+
+    def test_a_deleted_profile_leaves_its_songs_on_the_board(self):
+        ana, ben = self.srv.profile(), self.srv.profile("Ben")
+        self.srv.call("POST", "/api/playlists?" + ana, {"action": "create", "name": "Mix"})
+        self.srv.call("POST", "/api/profiles", {"action": "delete", "id": ana.removeprefix("profile=")})
+        lib = self.srv.library()
+        self.assertEqual([t["owners"] for t in lib["tracks"]], [{}, {}])
+        self.assertEqual(lib["playlists"], [])
+        code, _ = self.srv.call("POST", "/api/add?" + ben, {"source": "library", "id": "yt-aaaaaaaaaaa"})
+        self.assertEqual(code, 200)
+
+    def test_the_profiles_of_an_older_version_all_keep_the_shared_library(self):
+        ana, ben = self.srv.profile(), self.srv.profile("Ben")
+        self.srv.stop()
+        seed_library(self.srv.www)
+        self.srv.start()
+        for profile in (ana, ben):
+            self.assertEqual(self.owned_by(profile), {"yt-aaaaaaaaaaa": 0, "yt-ccccccccccc": 0})
 
     def test_requests_from_other_sites_are_refused(self):
         body = {"action": "create", "name": "Ana", "color": "#000000"}
@@ -323,19 +406,22 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(code, 200)
 
     def test_deleted_track_can_be_restored(self):
-        entry_id = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")[1]["trash"]
-        listed = self.srv.call("GET", "/api/trash")[1]["tracks"]
+        ana = self.srv.profile()
+        entry_id = self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa&" + ana)[1]["trash"]
+        listed = self.srv.call("GET", "/api/trash?" + ana)[1]["tracks"]
         self.assertEqual([(t["id"], t["title"]) for t in listed], [(entry_id, "Song")])
         body = {"action": "restore", "id": entry_id}
-        self.assertEqual(self.srv.call("POST", "/api/trash", {"action": "restore", "id": "../x"})[0], 404)
-        self.assertEqual(self.srv.call("POST", "/api/trash", body)[0], 200)
-        self.assertEqual(self.srv.call("POST", "/api/trash", body)[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/trash?" + ana, {"action": "restore", "id": "../x"})[0], 404)
+        self.assertEqual(self.srv.call("POST", "/api/trash?" + ana, body)[0], 200)
+        self.assertEqual(self.srv.call("POST", "/api/trash?" + ana, body)[0], 404)
         self.assertEqual([t["id"] for t in self.srv.library()["tracks"]], ["yt-aaaaaaaaaaa", "yt-ccccccccccc"])
         self.assertTrue(os.path.exists(os.path.join(self.srv.www, "music", "yt-aaaaaaaaaaa.m4a")))
 
     def test_playlist_lifecycle(self):
+        ana = self.srv.profile()
+
         def call(body):
-            return self.srv.call("POST", "/api/playlists", body)
+            return self.srv.call("POST", "/api/playlists?" + ana, body)
 
         self.assertEqual(call({"action": "create", "name": "  "})[0], 400)
         self.assertEqual(call({"action": "create", "name": "x", "image": "../etc/passwd"})[0], 400)
@@ -361,7 +447,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.srv.library()["playlists"], [])
 
     def test_playlist_image_upload_replaces_old_file(self):
-        _, d = self.srv.call("POST", "/api/playlists", {"action": "create", "name": "Mix"})
+        ana = self.srv.profile()
+        _, d = self.srv.call("POST", "/api/playlists?" + ana, {"action": "create", "name": "Mix"})
         pid = d["playlist"]["id"]
         self.assertEqual(self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=b"not an image")[0], 400)
         first = self.srv.call("POST", "/api/playlist-image?id=" + pid, raw=PNG)[1]["image"]
@@ -454,10 +541,11 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(any(n.startswith("library.json.") for n in os.listdir(self.srv.www)))
 
     def test_corrupt_library_is_never_overwritten(self):
+        ana = self.srv.profile()
         broken = '{"tracks": ['
         with open(os.path.join(self.srv.www, "library.json"), "w") as f:
             f.write(broken)
-        self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa")
+        self.srv.call("DELETE", "/api/track?id=yt-aaaaaaaaaaa&" + ana)
         with open(os.path.join(self.srv.www, "library.json")) as f:
             self.assertEqual(f.read(), broken)
 

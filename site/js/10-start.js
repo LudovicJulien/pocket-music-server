@@ -368,9 +368,10 @@ $('#view').innerHTML = skeleton();
     early = !!copy;
   let sp = null;
   if (early) {
+    profile = m0;
     setLibrary(JSON.parse(copy));
     libraryJson = copy;
-    profile = m0;
+    openOfflineList();
     loadLocalListening();
     migrateLegacy();
     renderMe();
@@ -406,6 +407,9 @@ $('#view').innerHTML = skeleton();
     }
     sp.then(applySync);
   } else {
+    openLibrary();
+    openOfflineList();
+    syncOffline();
     loadLocalListening();
     migrateLegacy();
     renderMe();

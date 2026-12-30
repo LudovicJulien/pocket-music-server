@@ -14,7 +14,8 @@ from collections.abc import Callable
 from ..core import config, storage
 from ..core.errors import NotFound
 from ..core.types import JsonObject
-from .playlists import clean_name
+from . import shares
+from .playlists import clean_name, remove_uploaded
 
 MAX_PROFILES = 12
 NAME_MAX = 24
@@ -63,12 +64,18 @@ def _color(value: object) -> str:
     return str(value).lower()
 
 
+def exists(pid: str) -> bool:
+    return any(p["id"] == pid for p in all_profiles())
+
+
 def _create(profiles: list[JsonObject], request: JsonObject) -> JsonObject:
     if not clean_name(request.get("name"), NAME_MAX):
         raise ValueError("Give the profile a name.")
     profile = {"id": os.urandom(4).hex(), "name": _name(request, profiles), "color": _color(request.get("color", ""))}
     if len(profiles) >= MAX_PROFILES:
         raise ValueError("Too many profiles.")
+    if not profiles:
+        shares.claim_all(profile["id"])
     profiles.append(profile)
     _save_index(profiles)
     return {"profile": profile}
@@ -84,6 +91,8 @@ def _update(profiles: list[JsonObject], profile: JsonObject, request: JsonObject
 
 
 def _delete(profiles: list[JsonObject], profile: JsonObject, request: JsonObject) -> JsonObject:
+    for image in shares.forget(profile["id"]):
+        remove_uploaded(image)
     profiles.remove(profile)
     _save_index(profiles)
     _held.pop(profile["id"], None)
@@ -208,7 +217,7 @@ def clean_data(blob: JsonObject) -> JsonObject:
 
 
 def _data_path(pid: str) -> str:
-    if not ID_RE.match(pid) or not any(p["id"] == pid for p in all_profiles()):
+    if not ID_RE.match(pid) or not exists(pid):
         raise NotFound("Profile not found.")
     return os.path.join(folder(), pid + ".json")
 
