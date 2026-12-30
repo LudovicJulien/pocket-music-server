@@ -187,10 +187,13 @@ function coverPose(cv) {
 /* the transform that draws an element laid out on `base` the way `pose` is drawn */
 const poseOn = (base, { box, tilt }) =>
   `translate(${box.left - base.left}px,${box.top - base.top}px) ${tilt} scale(${box.width / base.width},${box.height / base.height})`;
+/* what a flight shows of a cover: its picture, or a copy of the cover when it has none (an artist's initials) */
+const flightFace = ({ cv, src }) => (src ? Object.assign(new Image(), { src, alt: '' }) : cv.cloneNode(true));
 /* From one pose to the other; without a place to land (a card off screen), the cover fades where it was. */
 function flyCover(from, to) {
   endFlight();
   const base = (to || from).box,
+    look = getComputedStyle((to || from).cv),
     el = document.createElement('div');
   el.className = 'flight';
   Object.assign(el.style, {
@@ -198,10 +201,11 @@ function flyCover(from, to) {
     top: base.top + 'px',
     width: base.width + 'px',
     height: base.height + 'px',
-    borderRadius: getComputedStyle((to || from).cv).borderRadius,
+    borderRadius: look.borderRadius,
+    boxShadow: look.boxShadow,
   });
-  const pictures = [from, to].filter(p => p && p.src).map(p => Object.assign(new Image(), { src: p.src, alt: '' }));
-  el.append(...pictures);
+  const faces = [from, to].filter(Boolean).map(flightFace);
+  el.append(...faces);
   document.body.append(el);
   const start = poseOn(base, from),
     end = to ? poseOn(base, to) : start + ' scale(0.85)',
@@ -213,7 +217,7 @@ function flyCover(from, to) {
       FLIGHT,
     );
   /* the picture of the place it lands on comes over the one it left with */
-  if (pictures.length > 1) pictures[1].animate([{ opacity: 0 }, { opacity: 1 }], FLIGHT);
+  if (faces.length > 1) faces[1].animate([{ opacity: 0 }, { opacity: 1 }], FLIGHT);
   const covers = [from.cv, to && to.cv].filter(Boolean);
   covers.forEach(cv => cv.classList.add('flying'));
   const mine = (flight = { el, covers });
@@ -354,8 +358,10 @@ function transition(nav) {
   const from = inView(nav.src) ? coverPose(nav.src) : null;
   render(nav);
   bgSettled(nav.back ? settle() : null);
+  /* measured before arrive() moves the page: the cover would land beside its place, then jump to it */
+  const to = from && landing(nav);
   arrive();
-  if (from) flyCover(from, landing(nav));
+  if (from) flyCover(from, to);
 }
 /* The page opened or closed with a tap fades in from dark: the old one is gone at once, so the texts of the two
    pages never show over each other. */

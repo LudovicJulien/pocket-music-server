@@ -298,6 +298,30 @@ class AppTest:
         self.assertIn("rotateY", card.evaluate("c => c.style.transform"))
         self.assertEqual(self.page.locator(".cv.flying").count(), 0)
 
+    def test_a_cover_lands_where_the_page_shows_it(self):
+        # it once landed 8 px low, then jumped; and an artist without a photo flew as an empty circle
+        for page, cover in (("#artists", ".cv"), ("#albums", "img")):
+            self.page.evaluate("h => { location.hash = h }", page)
+            self.wait_idle()
+            self.page.evaluate(
+                """cover => { window.landed = new Promise(done => { const look = () => {
+                  const el = document.querySelector('.flight');
+                  if (el) done({ top: el.offsetTop, left: el.offsetLeft, faces: el.querySelectorAll(cover).length });
+                  else requestAnimationFrame(look);
+                }; look(); }); }""",
+                cover,
+            )
+            self.page.locator("#view a.card").first.click()
+            landed = self.page.evaluate(
+                "Promise.race([window.landed, new Promise(r => setTimeout(() => r(null), 3000))])"
+            )
+            self.assertIsNotNone(landed, "no cover flew")
+            self.wait_idle()
+            box = self.page.locator("#view .dh > .cv").bounding_box()
+            self.assertAlmostEqual(landed["top"], box["y"], delta=1)
+            self.assertAlmostEqual(landed["left"], box["x"], delta=1)
+            self.assertEqual(landed["faces"], 2)
+
     def test_a_page_change_runs_no_view_transition(self):
         # the page, its tilted cards and the dock's glass stay as they are drawn; the new page fades in
         self.page.evaluate("location.hash = '#home'")
